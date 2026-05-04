@@ -1,23 +1,73 @@
 # Threads MCP Server
 
-`threads-mcp` is a stdio MCP server for the official Threads API. The current build is scoped to the officially documented Threads capabilities that were available in Meta's developer docs.
+`threads-mcp` is a stdio MCP server for the official Threads API. It is designed to stay close to the published Meta Threads documentation while exposing a practical MCP tool surface for auth, publishing, reading, moderation, insights, discovery, locations, and setup diagnostics.
 
-## Scope
+The current build is intentionally limited to officially documented Threads capabilities and the official Postman collection. It does not rely on undocumented fallback endpoints or convenience wrappers that would be difficult to maintain in a public package.
 
-Included MCP tools:
+## Highlights
+
+- Official Threads API scope only
+- MCP tools for auth, profile lookup, publishing, reading, replies, insights, search, locations, oEmbed, and diagnostics
+- Publish inputs modeled in camelCase and serialized internally to the snake_case parameters expected by Threads
+- Multi-step carousel publishing support
+- Shared client layer for retries, polling, pagination, and normalized Meta API errors
+
+## Quick start
+
+1. Install dependencies:
+
+```bash
+npm install
+```
+
+2. Build the server:
+
+```bash
+npm run build
+```
+
+3. Create your local environment file and set at least `THREADS_ACCESS_TOKEN`.
+
+4. If you still need a token, run the local OAuth helper:
+
+```bash
+npm run auth:token
+```
+
+5. Start the server:
+
+```bash
+node dist/index.js
+```
+
+6. Call `validate_setup` before using publish or moderation flows against a real account.
+
+## Tool catalog
+
+### Auth
 
 - `exchange_code_for_token`
 - `get_long_lived_access_token`
 - `refresh_access_token`
 - `get_app_access_token`
+
+### Profiles and discovery
+
 - `get_me`
 - `get_profile`
 - `get_profile_threads`
+
+### Publishing and lifecycle
+
 - `get_publishing_limit`
 - `create_thread_container`
 - `publish_thread`
 - `create_and_publish_thread`
 - `repost_thread`
+- `delete_thread`
+
+### Reading and replies
+
 - `get_threads`
 - `get_thread`
 - `get_replies`
@@ -25,17 +75,22 @@ Included MCP tools:
 - `get_pending_replies`
 - `manage_reply`
 - `manage_pending_reply`
+
+### Insights, search, and embeds
+
 - `get_user_insights`
 - `get_thread_insights`
 - `search_threads`
 - `get_mentions`
+- `get_oembed`
+
+### Locations and diagnostics
+
 - `search_locations`
 - `get_location`
-- `delete_thread`
-- `get_oembed`
 - `validate_setup`
 
-Intentionally excluded from v1:
+## Explicitly out of scope for v1
 
 - Webhooks
 - Embedded OAuth callback hosting
@@ -43,11 +98,11 @@ Intentionally excluded from v1:
 
 ## Architecture
 
-The server is intentionally split into layers:
+The server is split into a few clear layers:
 
 - `src/index.ts` bootstraps the MCP stdio transport.
 - `src/threads/client.ts` owns authenticated HTTP calls, retries, pagination, polling, and normalized Meta API errors.
-- `src/tools/` contains one module per tool group plus shared schemas.
+- `src/tools/` contains one module per tool family plus shared schemas.
 
 The publish input model is exposed as a single public discriminated union covering `text`, `image`, `video`, `carousel`, and `reply`.
 
@@ -55,12 +110,12 @@ The publish input model is exposed as a single public discriminated union coveri
 
 You need all of the following before the server can make live API calls:
 
-- A Meta app configured for the Threads use case.
-- A Threads user access token for the account you want to operate on.
-- Advanced access and app review where your integration requires it.
-- A Node.js 20+ runtime on the machine where you will run the server.
+- A Meta app configured for the Threads use case
+- A Threads user access token for the account you want to operate on
+- Advanced access and app review where your integration requires it
+- Node.js 20+ on the machine where the server will run
 
-### Environment variables
+## Environment variables
 
 Required for most user-token tools:
 
@@ -79,26 +134,26 @@ Optional:
 - `THREADS_PUBLISH_STATUS_TIMEOUT_MS`
 - `THREADS_PUBLISH_STATUS_POLL_INTERVAL_MS`
 
-Copy `.env.example` and set at least the access token. `THREADS_APP_ID` and `THREADS_APP_SECRET` are additionally needed for the auth helper tools and for `get_oembed` when you do not pass an explicit app access token.
+Copy `.env.example` and set at least the access token. `THREADS_APP_ID` and `THREADS_APP_SECRET` are also needed for the auth helper tools and for `get_oembed` when you do not pass an explicit app access token.
 
-Where to get `THREADS_APP_ID`:
+### Where to get `THREADS_APP_ID`
 
 - Open your app in the Meta for Developers dashboard: https://developers.facebook.com/apps/
-- Open the app you created with the **Threads** use case
+- Open the app created with the **Threads** use case
 - Go to `Use Cases` -> `Threads` -> `Customize` -> `Settings`
 - Copy the **Threads App ID** from that page
 - Use that value as `THREADS_APP_ID`
 
 Important:
 
-- Do not use the general Meta app ID from the top-level app dashboard/settings page
+- Do not use the general Meta app ID from the top-level app dashboard or settings page
 - Use the Threads use-case-specific credentials from `Use Cases` -> `Threads` -> `Customize` -> `Settings`
 
 `THREADS_APP_SECRET` comes from the same Threads use-case settings page. Keep it private.
 
-### Token helper script
+## Token helper script
 
-The repo includes a local OAuth helper that follows the Meta Threads access-token flow:
+The repository includes a local OAuth helper that follows the Meta Threads access-token flow:
 
 1. Open the Threads authorization window
 2. Receive the authorization code on a local callback URL
@@ -144,7 +199,7 @@ Optional flags:
 - `threads_delete`
   Used by `delete_thread`.
 
-`validate_setup` performs safe probes to infer access for `threads_basic`, `threads_content_publish`, `threads_read_replies`, `threads_manage_insights`, `threads_keyword_search`, `threads_profile_discovery`, and `threads_location_tagging`. It deliberately does not perform destructive probes for `threads_manage_replies` or `threads_delete`, so those are not actively validated by setup.
+`validate_setup` performs safe probes to infer access for `threads_basic`, `threads_content_publish`, `threads_read_replies`, `threads_manage_insights`, `threads_keyword_search`, `threads_profile_discovery`, and `threads_location_tagging`. It deliberately does not perform destructive probes for `threads_manage_replies` or `threads_delete`, so those scopes are not actively validated by setup.
 
 ## Publish behavior
 
@@ -157,7 +212,7 @@ Supported inputs include:
 - Image or video fields: `imageUrl`, `videoUrl`, `altText`, `isSpoilerMedia`
 - Carousel items: validated arrays of image or video items with per-item media fields
 
-Carousel publishing is handled internally as the official multi-step flow:
+Carousel publishing follows the official multi-step flow:
 
 1. Create one item container per image or video with `is_carousel_item=true`
 2. Create the parent carousel container with `children=[...]`
@@ -165,13 +220,13 @@ Carousel publishing is handled internally as the official multi-step flow:
 
 ## Coverage notes
 
-The repo now covers the following official Threads API families:
+The repository currently covers these official Threads API families:
 
 - Authorization helpers
 - Publishing, including quote posts, repost publishing, and container status polling
 - User profile lookup and public profile post retrieval
 - Threads media retrieval
-- Reply retrieval, flattened conversations, pending replies, hide/unhide, and approve/ignore
+- Reply retrieval, flattened conversations, pending replies, hide and unhide, and approve and ignore flows
 - User and post insights
 - Keyword search and mentions
 - Location search and location retrieval
@@ -198,11 +253,11 @@ Example Claude Desktop style config:
 }
 ```
 
-If you publish this package as a CLI later, the `command` can become `threads-mcp`.
+If you later publish this package as a CLI, the `command` can become `threads-mcp`.
 
 ## Publishing
 
-The package metadata is set up for npm publication as a public package:
+The package metadata is already configured for npm publication as a public package:
 
 - package name: `threads-mcp`
 - current version: `0.0.0`
@@ -221,7 +276,7 @@ npm publish --access public
 
 ## Development
 
-Install dependencies once Node.js is present:
+Install dependencies once Node.js is available:
 
 ```bash
 npm install
@@ -229,7 +284,7 @@ npm run build
 npm test
 ```
 
-Suggested manual checks after Node.js is installed:
+Suggested manual checks:
 
 1. Run `npm run build` to verify TypeScript compilation.
 2. Run `npm test` to execute the schema, client, and tool registration tests.
@@ -239,13 +294,13 @@ Suggested manual checks after Node.js is installed:
 
 ## Known limitations
 
-- Transport is stdio only in v1.
-- There is no embedded OAuth callback server. Token exchange helpers are exposed as MCP tools instead.
-- `validate_setup` cannot safely verify `threads_manage_replies` without performing a state-changing moderation call.
-- `validate_setup` also does not perform a state-changing delete probe.
-- `create_and_publish_thread` intentionally rejects `autoPublishText=true` because that flag conflicts with the tool's explicit two-step contract.
-- Reply publishing is modeled as a dedicated `reply` variant backed by the official `reply_to_id` parameter and currently targets text replies in the public schema.
-- Verification is pending in this repository until Node.js and npm are installed on the machine.
+- Transport is stdio only in v1
+- There is no embedded OAuth callback server; token exchange helpers are exposed as MCP tools instead
+- `validate_setup` cannot safely verify `threads_manage_replies` without performing a state-changing moderation call
+- `validate_setup` also does not perform a state-changing delete probe
+- `create_and_publish_thread` intentionally rejects `autoPublishText=true` because that flag conflicts with the tool's explicit two-step contract
+- Reply publishing is modeled as a dedicated `reply` variant backed by the official `reply_to_id` parameter and currently targets text replies in the public schema
+- Verification of live API behavior still depends on valid app credentials, approved scopes, and a real Threads account
 
 ## Sources used for API scope and endpoint selection
 
