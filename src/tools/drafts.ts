@@ -1,0 +1,81 @@
+import { z } from "zod";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { ThreadsClient } from "../threads/client.js";
+import { DraftStore, draftContentSchema, draftStatusSchema } from "../drafts/store.js";
+import { fail, ok } from "./common.js";
+
+const identity = { draftId: z.string().uuid(), revision: z.number().int().positive() };
+
+export function registerDraftTools(server: McpServer, store: DraftStore, client: ThreadsClient): void {
+  server.registerTool("save_draft", {
+    title: "Save Local Threads Draft",
+    description: "PC内に下書きを保存します。同じ処理の再試行では同じrequestIdを指定してください。",
+    inputSchema: z.object({ requestId: z.string().min(1).max(100), content: draftContentSchema })
+  }, async ({ requestId, content }) => {
+    try {
+      return ok({ draft: await store.save(requestId, content) });
+    } catch (error) {
+      return fail(error);
+    }
+  });
+
+  server.registerTool("get_draft", {
+    title: "Get Local Threads Draft", description: "保存した下書きと現在の状態を取得します。",
+    annotations: { readOnlyHint: true },
+    inputSchema: z.object({ draftId: identity.draftId })
+  }, async ({ draftId }) => {
+    try {
+      return ok({ draft: await store.get(draftId) });
+    } catch (error) {
+      return fail(error);
+    }
+  });
+
+  server.registerTool("list_drafts", {
+    title: "List Local Threads Drafts", description: "PC内の下書き・予約・公開結果の一覧を取得します。",
+    annotations: { readOnlyHint: true },
+    inputSchema: z.object({ status: draftStatusSchema.optional() })
+  }, async ({ status }) => {
+    try {
+      return ok({ drafts: await store.list(status) });
+    } catch (error) {
+      return fail(error);
+    }
+  });
+
+  server.registerTool("update_draft", {
+    title: "Update Local Threads Draft", description: "取得したrevisionを指定して下書き全体を更新します。",
+    inputSchema: z.object({ ...identity, content: draftContentSchema })
+  }, async ({ draftId, revision, content }) => {
+    try {
+      return ok({ draft: await store.update(draftId, revision, content) });
+    } catch (error) {
+      return fail(error);
+    }
+  });
+
+  server.registerTool("schedule_draft", {
+    title: "Schedule Threads Draft",
+    description: "確認済みの下書きを指定日時に公開する予約を保存します。日時は2026-11-09T09:00:00+09:00の形式です。",
+    inputSchema: z.object({ ...identity, scheduledAt: z.string().datetime({ offset: true }) })
+  }, async ({ draftId, revision, scheduledAt }) => {
+    try {
+      const account = await client.getMe(["id"]);
+      await client.getPublishingLimit();
+      return ok({ draft: await store.schedule(draftId, revision, scheduledAt, account.id) });
+    } catch (error) {
+      return fail(error);
+    }
+  });
+
+  server.registerTool("cancel_scheduled_draft", {
+    title: "Cancel Scheduled Threads Draft", description: "公開処理が始まる前に予約を取り消し、下書きに戻します。",
+    inputSchema: z.object(identity)
+  }, async ({ draftId, revision }) => {
+    try {
+      return ok({ draft: await store.cancel(draftId, revision) });
+    } catch (error) {
+      return fail(error);
+    }
+  });
+}

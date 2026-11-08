@@ -16,43 +16,17 @@ const commonPublishFields = {
   allowlistedCountryCodes: z.array(z.string().regex(/^[A-Z]{2}$/)).min(1).max(50).optional()
 };
 
-const textPublishSchema = z
-  .object({
-    kind: z.literal("text"),
-    ...commonPublishFields,
-    linkAttachment: z.string().url().optional(),
-    pollAttachment: pollAttachmentSchema.optional(),
-    textAttachment: textAttachmentSchema.optional(),
-    gifAttachment: gifAttachmentSchema.optional(),
-    enableReplyApprovals: z.boolean().optional(),
-    autoPublishText: z.boolean().optional(),
-    isGhostPost: z.boolean().optional()
-  })
-  .superRefine((value, ctx) => {
-    if (!value.text && !value.linkAttachment) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "text or linkAttachment is required for text posts",
-        path: ["text"]
-      });
-    }
-
-    if (value.linkAttachment && value.pollAttachment) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "linkAttachment is not compatible with pollAttachment",
-        path: ["linkAttachment"]
-      });
-    }
-
-    if (value.textAttachment && value.pollAttachment) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: "textAttachment is not compatible with pollAttachment",
-        path: ["textAttachment"]
-      });
-    }
-  });
+const textPublishSchema = z.object({
+  kind: z.literal("text"),
+  ...commonPublishFields,
+  linkAttachment: z.string().url().optional(),
+  pollAttachment: pollAttachmentSchema.optional(),
+  textAttachment: textAttachmentSchema.optional(),
+  gifAttachment: gifAttachmentSchema.optional(),
+  enableReplyApprovals: z.boolean().optional(),
+  autoPublishText: z.boolean().optional(),
+  isGhostPost: z.boolean().optional()
+});
 
 const imagePublishSchema = z.object({
   kind: z.literal("image"),
@@ -114,7 +88,35 @@ export const publishThreadInputSchema = z.discriminatedUnion("kind", [
   videoPublishSchema,
   carouselPublishSchema,
   replyPublishSchema
-]);
+]).superRefine((value, ctx) => {
+  if (value.kind !== "text") {
+    return;
+  }
+
+  if (!value.text && !value.linkAttachment) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "text or linkAttachment is required for text posts",
+      path: ["text"]
+    });
+  }
+
+  if (value.linkAttachment && value.pollAttachment) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "linkAttachment is not compatible with pollAttachment",
+      path: ["linkAttachment"]
+    });
+  }
+
+  if (value.textAttachment && value.pollAttachment) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "textAttachment is not compatible with pollAttachment",
+      path: ["textAttachment"]
+    });
+  }
+});
 
 export type PublishThreadInput = z.infer<typeof publishThreadInputSchema>;
 
@@ -124,10 +126,10 @@ function serializeTextInput(input: z.infer<typeof textPublishSchema> | z.infer<t
     text: input.text,
     replyControl: input.replyControl,
     replyToId: input.replyToId,
-    quotePostId: input.quotePostId,
+    quotePostId: input.kind === "text" ? input.quotePostId : undefined,
     topicTag: input.topicTag,
     locationId: input.locationId,
-    allowlistedCountryCodes: input.allowlistedCountryCodes,
+    allowlistedCountryCodes: input.kind === "text" ? input.allowlistedCountryCodes : undefined,
     linkAttachment: input.linkAttachment,
     pollAttachment: input.pollAttachment
       ? {
@@ -180,7 +182,7 @@ function summarizeCreate(input: PublishThreadInput, containerId: string, extra?:
   };
 }
 
-async function createContainer(client: ThreadsClient, input: PublishThreadInput) {
+export async function createContainer(client: ThreadsClient, input: PublishThreadInput) {
   if (input.kind === "text" || input.kind === "reply") {
     const payload = serializeTextInput(input);
     const result = await client.createMediaContainer(payload);

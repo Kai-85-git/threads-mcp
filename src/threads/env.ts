@@ -64,7 +64,7 @@ function formatEnvValue(value: string): string {
 export function upsertEnvFile(filePath: string, updates: Record<string, string>): void {
   const resolvedPath = resolveEnvFilePath(filePath);
   const existing = fs.existsSync(resolvedPath) ? fs.readFileSync(resolvedPath, "utf8") : "";
-  const lines = existing ? existing.split(/\r?\n/) : [];
+  const lines = existing ? existing.replace(/\r?\n$/, "").split(/\r?\n/) : [];
   const seenKeys = new Set<string>();
 
   const nextLines = lines.map((line) => {

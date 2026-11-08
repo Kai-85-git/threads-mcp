@@ -1,5 +1,3 @@
-import { fetch } from "undici";
-
 import type {
   ThreadsDeleteResponse,
   PaginationOptions,
@@ -65,7 +63,7 @@ function normalizeFieldValue(key: string, value: RequestValue): string {
   }
 
   if (Array.isArray(value)) {
-    if (key === "fields") {
+    if (key === "fields" || key === "metric") {
       return value.join(",");
     }
 
@@ -134,7 +132,7 @@ export class ThreadsClient {
   readonly config: ThreadsConfig;
   private readonly fetchImpl: FetchLike;
 
-  constructor(config: ThreadsConfig, fetchImpl: FetchLike = fetch) {
+  constructor(config: ThreadsConfig, fetchImpl: FetchLike = globalThis.fetch) {
     this.config = config;
     this.fetchImpl = fetchImpl;
   }
@@ -378,6 +376,12 @@ export class ThreadsClient {
   async request<T>(method: "GET" | "POST" | "DELETE", path: string, options: RequestOptions = {}): Promise<T> {
     const url = new URL(`${this.config.apiBaseUrl}${path}`);
     const accessToken = options.accessTokenOverride ?? this.config.accessToken;
+    if (!accessToken && (options.includeBearerAuth !== false || options.includeAccessTokenQuery !== false)) {
+      throw new ThreadsApiError({
+        message: "THREADS_ACCESS_TOKENを.envに保存してください。下書きの保存は認証前でも使えます。",
+        status: 401
+      });
+    }
     const query = serializeParams({
       ...options.query,
       ...(options.includeAccessTokenQuery === false ? {} : { accessToken })

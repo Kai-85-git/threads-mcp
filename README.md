@@ -1,5 +1,53 @@
 # Threads MCP Server
 
+## IRIS版の下書きと予約投稿
+
+下書きはPC内の `~/.threads-mcp/drafts.json` に保存します。保存先は
+`THREADS_DATA_DIR` で変更できます。認証前から保存・取得・一覧・編集を使えます。
+
+| MCPツール | 操作 |
+|---|---|
+| `save_draft` | `requestId` と `content` を指定して保存 |
+| `get_draft` | `draftId` で取得 |
+| `list_drafts` | 下書きと予約、公開結果を一覧表示 |
+| `update_draft` | 取得した `revision` と新しい内容で更新 |
+| `schedule_draft` | `revision` とタイムゾーン付きの日時で予約 |
+| `cancel_scheduled_draft` | 実行前の予約を取り消して下書きに戻す |
+
+`save_draft` の入力例です。同じ保存をやり直すときは同じ `requestId` を使います。
+
+```json
+{
+  "requestId": "draft-test-001",
+  "content": { "kind": "text", "text": "下書きの保存テストです。" }
+}
+```
+
+予約する場合は `THREADS_ACCESS_TOKEN` を `.env` に保存し、投稿権限
+`threads_content_publish` を許可してください。`get_draft` で内容を確認してから、
+`schedule_draft` に `draftId`、`revision`、`scheduledAt` を渡します。
+日時には `2026-11-09T09:00:00+09:00` のようにタイムゾーンを含めます。
+予約は認証したThreadsアカウントに結び付きます。
+
+Windowsでは、ビルド後にPowerShellで次のコマンドを実行すると、
+タスクスケジューラの `IRIS Threads MCP Scheduler` が1分ごとに予約を確認します。
+
+```powershell
+./scripts/install-scheduler.ps1
+```
+
+WindowsにログインしてPCが起動している間に動作します。起動や復帰が予約時刻より
+遅れた場合は、次の実行で期限を過ぎた予約を公開します。
+一度だけ実行する場合は `node dist/src/index.js --run-due` を使います。
+タスクを止める場合は `Disable-ScheduledTask -TaskName 'IRIS Threads MCP Scheduler'` を実行します。
+
+公開前の準備に失敗した予約は `failed` になります。内容や認証を確認して
+`update_draft` で下書きに戻せます。公開結果が不明な場合や処理が中断された場合は
+`needs_review` になります。Threads側で実際の投稿を確認してから次の操作を決めます。
+
+自分の投稿の取得には `threads_basic`、反応の取得には
+`threads_manage_insights` を使います。
+
 `threads-mcp` is a stdio MCP server for the official Threads API. It is designed to stay close to the published Meta Threads documentation while exposing a practical MCP tool surface for auth, publishing, reading, moderation, insights, discovery, locations, and setup diagnostics.
 
 The current build is intentionally limited to officially documented Threads capabilities and the official Postman collection. It does not rely on undocumented fallback endpoints or convenience wrappers that would be difficult to maintain in a public package.
@@ -37,7 +85,7 @@ npm run auth:token
 5. Start the server:
 
 ```bash
-node dist/index.js
+node dist/src/index.js
 ```
 
 6. Call `validate_setup` before using publish or moderation flows against a real account.
@@ -242,7 +290,7 @@ Example Claude Desktop style config:
   "mcpServers": {
     "threads": {
       "command": "node",
-      "args": ["/absolute/path/to/threads-mcp/dist/index.js"],
+      "args": ["/absolute/path/to/threads-mcp/dist/src/index.js"],
       "env": {
         "THREADS_ACCESS_TOKEN": "thdt_your_user_access_token",
         "THREADS_APP_ID": "optional_app_id",
@@ -288,7 +336,7 @@ Suggested manual checks:
 
 1. Run `npm run build` to verify TypeScript compilation.
 2. Run `npm test` to execute the schema, client, and tool registration tests.
-3. Start the server with `node dist/index.js`.
+3. Start the server with `node dist/src/index.js`.
 4. Call `validate_setup` first with a real token.
 5. Exercise `create_thread_container` and `publish_thread` against a test Threads account.
 

@@ -92,8 +92,15 @@ describe("ThreadsClient", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("serializes insight metrics as a comma-separated list", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [] })));
+    const client = new ThreadsClient(makeConfig(), fetchMock as typeof fetch);
+    await client.getThreadInsights("post-1", ["views", "likes"]);
+    expect(new URL(fetchMock.mock.calls[0][0]).searchParams.get("metric")).toBe("views,likes");
+  });
+
   it("normalizes meta errors", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
+    const fetchMock = vi.fn().mockImplementation(async () =>
       new Response(
         JSON.stringify({
           error: {

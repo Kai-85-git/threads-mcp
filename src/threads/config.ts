@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { ThreadsConfig } from "./types.js";
 
 const envSchema = z.object({
-  THREADS_ACCESS_TOKEN: z.string().min(1, "THREADS_ACCESS_TOKEN is required"),
+  THREADS_ACCESS_TOKEN: z.string().default(""),
   THREADS_APP_ID: z.string().optional(),
   THREADS_APP_SECRET: z.string().optional(),
   THREADS_API_BASE_URL: z.string().url().default("https://graph.threads.net/v1.0"),

@@ -7,11 +7,21 @@ import { loadThreadsConfig } from "./threads/config.js";
 import { ThreadsClient } from "./threads/client.js";
 import { loadEnvFile } from "./threads/env.js";
 import { registerTools } from "./tools/index.js";
+import { DraftStore } from "./drafts/store.js";
+import { publishDueDrafts } from "./drafts/publisher.js";
+import { registerDraftTools } from "./tools/drafts.js";
 
 async function main(): Promise<void> {
   loadEnvFile();
   const config = loadThreadsConfig();
   const client = new ThreadsClient(config);
+  const drafts = new DraftStore();
+
+  if (process.argv.includes("--run-due")) {
+    const results = await publishDueDrafts(drafts, client);
+    process.stdout.write(JSON.stringify({ results: results.map(({ id, status, threadId }) => ({ id, status, threadId })) }) + "\n");
+    return;
+  }
 
   const server = new McpServer(
     {
@@ -20,11 +30,12 @@ async function main(): Promise<void> {
     },
     {
       instructions:
-        "Use these tools only for officially supported Threads API operations. Prefer validate_setup before write operations when access or scopes are uncertain. Publishing is a container-based workflow: create_thread_container, then publish_thread, or use create_and_publish_thread."
+        "Use save_draft for local drafts and schedule_draft only when the user requests future publication. Local drafts work before Threads authentication. Reuse requestId when retrying a save, and fetch the latest revision before updating or scheduling. Threads API operations require THREADS_ACCESS_TOKEN."
     }
   );
 
   registerTools(server, { client, config });
+  registerDraftTools(server, drafts, client);
 
   const transport = new StdioServerTransport();
   await server.connect(transport);
