@@ -30,12 +30,20 @@
 予約は認証したThreadsアカウントに結び付きます。
 
 Windowsでは、ビルド後にPowerShellで次のコマンドを実行すると、
-タスクスケジューラの `IRIS Threads MCP Scheduler` が1分ごとに予約を確認します。
+タスクスケジューラに `IRIS Threads MCP Scheduler` を無効の状態で登録します。
 
 ```powershell
 ./scripts/install-scheduler.ps1
 ```
 
+予約投稿を実際に使うときに、次のコマンドで有効にします。
+有効にすると1分ごとに予約を確認します。
+
+```powershell
+Enable-ScheduledTask -TaskName 'IRIS Threads MCP Scheduler'
+```
+
+登録と有効化を同時に行う場合は `./scripts/install-scheduler.ps1 -Enable` を使います。
 WindowsにログインしてPCが起動している間に動作します。起動や復帰が予約時刻より
 遅れた場合は、次の実行で期限を過ぎた予約を公開します。
 一度だけ実行する場合は `node dist/src/index.js --run-due` を使います。

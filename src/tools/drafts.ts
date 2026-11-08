@@ -56,7 +56,7 @@ export function registerDraftTools(server: McpServer, store: DraftStore, client:
 
   server.registerTool("schedule_draft", {
     title: "Schedule Threads Draft",
-    description: "確認済みの下書きを指定日時に公開する予約を保存します。日時は2026-11-09T09:00:00+09:00の形式です。",
+    description: "確認済みの下書きを指定日時に公開する予約を保存します。日時は2026-11-09T09:00:00+09:00の形式です。Windowsの実行タスクは通常無効です。ユーザーが予約投稿を実際に使うときに有効にしてください。",
     inputSchema: z.object({ ...identity, scheduledAt: z.string().datetime({ offset: true }) })
   }, async ({ draftId, revision, scheduledAt }) => {
     try {

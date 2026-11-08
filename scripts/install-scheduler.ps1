@@ -1,4 +1,7 @@
-param([string]$TaskName = 'IRIS Threads MCP Scheduler')
+param(
+    [string]$TaskName = 'IRIS Threads MCP Scheduler',
+    [switch]$Enable
+)
 $ErrorActionPreference = 'Stop'
 
 $repository = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
@@ -24,5 +27,6 @@ $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfil
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1)
 $principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
+$settings.Enabled = [bool]$Enable
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description "Threads MCP scheduler $repository" -Force |
     Select-Object TaskName, State
