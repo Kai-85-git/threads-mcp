@@ -33,9 +33,5 @@ export function loadThreadsConfig(env: NodeJS.ProcessEnv = process.env): Threads
 }
 
 export function previewToken(token: string): string {
-  if (token.length <= 8) {
-    return `${token.slice(0, 2)}***`;
-  }
-
-  return `${token.slice(0, 4)}...${token.slice(-4)}`;
+  return token ? "[REDACTED]" : "[NOT SET]";
 }

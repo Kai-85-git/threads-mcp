@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -60,5 +61,21 @@ THREADS_REDIRECT_URI="http://127.0.0.1:8788/callback"
     expect(fs.readFileSync(envPath, "utf8")).toBe(
       "# existing\nTHREADS_APP_ID=456\nTHREADS_ACCESS_TOKEN=thdt_token\n"
     );
+  });
+
+  it("keeps a newly written credential file private", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "threads-permissions-"));
+    tempDirs.push(dir);
+    const envPath = path.join(dir, ".env");
+    upsertEnvFile(envPath, { THREADS_ACCESS_TOKEN: "test-only-placeholder" });
+    if (process.platform === "win32") {
+      const target = envPath.replace(/'/g, "''");
+      const script = `$ProgressPreference='SilentlyContinue'; $a=[IO.File]::GetAccessControl('${target}'); $u=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value; [pscustomobject]@{protected=$a.AreAccessRulesProtected;owner=$u;sids=@($a.Access|ForEach-Object{$_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value})}|ConvertTo-Json -Compress`;
+      const result = JSON.parse(execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { encoding: "utf8", windowsHide: true }));
+      expect(result.protected).toBe(true);
+      expect(new Set(result.sids)).toEqual(new Set([result.owner, "S-1-5-18", "S-1-5-32-544"]));
+    } else {
+      expect(fs.statSync(envPath).mode & 0o777).toBe(0o600);
+    }
   });
 });

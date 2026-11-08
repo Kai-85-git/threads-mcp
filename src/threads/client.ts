@@ -108,7 +108,13 @@ async function parseErrorPayload(response: Response): Promise<unknown> {
   }
 }
 
-function toThreadsApiError(responseStatus: number, payload: unknown): ThreadsApiError {
+function redactCredentialText(text: string, secrets: Array<string | undefined>): string {
+  let safe = text;
+  for (const secret of secrets) if (secret) safe = safe.split(secret).join("[REDACTED]");
+  return safe;
+}
+
+function toThreadsApiError(responseStatus: number, payload: unknown, secrets: Array<string | undefined>): ThreadsApiError {
   const metaError = typeof payload === "object" && payload !== null && "error" in payload
     ? (payload as { error?: ThreadsApiErrorShape }).error
     : undefined;
@@ -117,7 +123,7 @@ function toThreadsApiError(responseStatus: number, payload: unknown): ThreadsApi
   const message = metaError?.error_user_msg || metaError?.message || fallbackMessage;
 
   return new ThreadsApiError({
-    message,
+    message: redactCredentialText(message, secrets),
     status: responseStatus,
     type: metaError?.type,
     code: metaError?.code,
@@ -328,7 +334,7 @@ export class ThreadsClient {
     redirectUri: string;
   }): Promise<ThreadsTokenResponse> {
     return this.request<ThreadsTokenResponse>("POST", "/oauth/access_token", {
-      query: {
+      body: {
         clientId: input.clientId,
         clientSecret: input.clientSecret,
         code: input.code,
@@ -376,6 +382,11 @@ export class ThreadsClient {
   async request<T>(method: "GET" | "POST" | "DELETE", path: string, options: RequestOptions = {}): Promise<T> {
     const url = new URL(`${this.config.apiBaseUrl}${path}`);
     const accessToken = options.accessTokenOverride ?? this.config.accessToken;
+    const secrets = [accessToken, this.config.appSecret,
+      typeof options.query?.clientSecret === "string" ? options.query.clientSecret : undefined,
+      typeof options.body?.clientSecret === "string" ? options.body.clientSecret : undefined,
+      typeof options.query?.code === "string" ? options.query.code : undefined,
+      typeof options.body?.code === "string" ? options.body.code : undefined];
     if (!accessToken && (options.includeBearerAuth !== false || options.includeAccessTokenQuery !== false)) {
       throw new ThreadsApiError({
         message: "THREADS_ACCESS_TOKENを.envに保存してください。下書きの保存は認証前でも使えます。",
@@ -384,7 +395,7 @@ export class ThreadsClient {
     }
     const query = serializeParams({
       ...options.query,
-      ...(options.includeAccessTokenQuery === false ? {} : { accessToken })
+      ...(options.includeAccessTokenQuery === true ? { accessToken } : {})
     });
     for (const [key, value] of query.entries()) {
       url.searchParams.set(key, value);
@@ -393,11 +404,13 @@ export class ThreadsClient {
     const bodyParams = options.body
       ? serializeParams({
         ...options.body,
-          ...(options.includeAccessTokenQuery === false ? {} : { accessToken })
+          ...(options.includeAccessTokenQuery === true ? { accessToken } : {})
         })
       : undefined;
 
-    for (let attempt = 0; attempt <= this.config.maxRetries; attempt += 1) {
+    // A lost response does not prove a write failed. Only reads may be retried.
+    const maxRetries = method === "GET" ? this.config.maxRetries : 0;
+    for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), this.config.timeoutMs);
       const signal = options.signal ?? controller.signal;
@@ -411,6 +424,7 @@ export class ThreadsClient {
             ...(bodyParams ? { "Content-Type": "application/x-www-form-urlencoded" } : {})
           },
           body: bodyParams?.toString(),
+          redirect: "error",
           signal
         });
 
@@ -418,9 +432,9 @@ export class ThreadsClient {
 
         if (!response.ok) {
           const payload = await parseErrorPayload(response);
-          const error = toThreadsApiError(response.status, payload);
+          const error = toThreadsApiError(response.status, payload, secrets);
 
-          if (attempt < this.config.maxRetries && (error.isTransient || error.isRateLimited || response.status >= 500)) {
+          if (attempt < maxRetries && (error.isTransient || error.isRateLimited || response.status >= 500)) {
             await sleep(this.backoffDelayMs(attempt, error.isRateLimited));
             continue;
           }
@@ -441,13 +455,13 @@ export class ThreadsClient {
           throw error;
         }
 
-        if (attempt < this.config.maxRetries) {
+        if (attempt < maxRetries) {
           await sleep(this.backoffDelayMs(attempt, false));
           continue;
         }
 
         throw new ThreadsApiError({
-          message: error instanceof Error ? error.message : String(error),
+          message: redactCredentialText(error instanceof Error ? error.message : String(error), secrets),
           status: 0,
           isTransient: true,
           raw: error
@@ -517,11 +531,28 @@ export function toPaginationQuery(options: PaginationOptions): QueryRecord {
   };
 }
 
+function safePagingUrl(value?: string): string | undefined {
+  if (!value) return undefined;
+  try {
+    const original = new URL(value);
+    if (original.protocol !== "https:" || original.hostname !== "graph.threads.net") return undefined;
+    const safe = new URL(original.pathname, original.origin);
+    // Rebuild with pagination fields only. Never pass an API credential to MCP.
+    const allowed = new Set(["after", "before", "limit", "fields", "since", "until", "reverse", "metric"]);
+    for (const [key, value] of original.searchParams) {
+      if (allowed.has(key)) safe.searchParams.append(key, value);
+    }
+    return safe.toString();
+  } catch {
+    return undefined;
+  }
+}
+
 export function extractPaging(paging?: ThreadsPaging): { before?: string; after?: string; next?: string; previous?: string } {
   return {
     before: paging?.cursors?.before,
     after: paging?.cursors?.after,
-    next: paging?.next,
-    previous: paging?.previous
+    next: safePagingUrl(paging?.next),
+    previous: safePagingUrl(paging?.previous)
   };
 }

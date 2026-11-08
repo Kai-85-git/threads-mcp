@@ -24,10 +24,12 @@
     "access": "public"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "auth:token": "tsx scripts/get-threads-access-token.ts",
+    "auth:import": "tsx scripts/import-token.ts",
+    "security:permissions": "tsx scripts/protect-local-files.ts",
     "build": "tsc -p tsconfig.json",
     "clean": "rm -rf dist coverage",
     "dev": "tsx src/index.ts",
@@ -45,13 +47,13 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.17.4",
     "proper-lockfile": "^4.1.2",
-    "zod": "^3.25.76"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "^24.9.2",
     "@types/proper-lockfile": "^4.1.4",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3",
-    "vitest": "^3.2.4"
+    "vitest": "5.1.0"
   }
 }

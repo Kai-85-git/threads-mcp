@@ -1,5 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { restrictLocalAccessSync } from "./permissions.js";
 
 export function resolveEnvFilePath(filePath = ".env"): string {
   return path.isAbsolute(filePath) ? filePath : path.resolve(process.cwd(), filePath);
@@ -91,5 +93,14 @@ export function upsertEnvFile(filePath: string, updates: Record<string, string>)
   }
 
   const normalized = nextLines.join("\n").replace(/\n*$/, "\n");
-  fs.writeFileSync(resolvedPath, normalized, "utf8");
+  const temporary = `${resolvedPath}.${randomUUID()}.tmp`;
+  try {
+    // Create an empty private file before writing any secret into it.
+    fs.writeFileSync(temporary, "", { flag: "wx", mode: 0o600 });
+    restrictLocalAccessSync(temporary);
+    fs.writeFileSync(temporary, normalized, { encoding: "utf8", mode: 0o600 });
+    fs.renameSync(temporary, resolvedPath);
+  } finally {
+    if (fs.existsSync(temporary)) fs.unlinkSync(temporary);
+  }
 }

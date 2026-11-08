@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { ThreadsClient } from "../src/threads/client.js";
+import { ThreadsClient, extractPaging } from "../src/threads/client.js";
 import type { ThreadsConfig } from "../src/threads/types.js";
 import { ThreadsApiError } from "../src/threads/types.js";
 
@@ -19,7 +19,7 @@ function makeConfig(overrides: Partial<ThreadsConfig> = {}): ThreadsConfig {
 }
 
 describe("ThreadsClient", () => {
-  it("injects authorization and access token", async () => {
+  it("uses bearer authentication without putting a token in the URL", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ id: "me" }), {
         status: 200,
@@ -31,10 +31,52 @@ describe("ThreadsClient", () => {
     await client.getMe(["id"]);
 
     const [url, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
-    expect(url.toString()).toContain("access_token=token");
+    expect(url.searchParams.has("access_token")).toBe(false);
     expect(init.headers).toMatchObject({
       Authorization: "Bearer token"
     });
+  });
+
+  it("removes credentials and untrusted origins from pagination URLs", () => {
+    const paging = extractPaging({
+      cursors: { after: "cursor-1" },
+      next: "https://name:password@graph.threads.net/v1.0/me/threads?after=cursor-1&access_token=private-token&client_secret=private-secret&code=private-code",
+      previous: "https://untrusted.example/?access_token=private-token"
+    });
+    expect(paging.after).toBe("cursor-1");
+    expect(paging.next).toBe("https://graph.threads.net/v1.0/me/threads?after=cursor-1");
+    expect(paging.previous).toBeUndefined();
+    expect(JSON.stringify(paging)).not.toContain("private-");
+    expect(JSON.stringify(paging)).not.toContain("password");
+  });
+
+  it("redacts a credential echoed in an API error", async () => {
+    const secret = "audit-private-token-value";
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: { message: `Invalid credential ${secret}`, code: 190 } }), { status: 400, headers: { "content-type": "application/json" } }));
+    const client = new ThreadsClient(makeConfig({ accessToken: secret }), fetchMock as typeof fetch);
+    try { await client.getMe(["id"]); throw new Error("Expected authentication failure"); }
+    catch (error) {
+      expect(error).toBeInstanceOf(ThreadsApiError);
+      expect((error as Error).message).not.toContain(secret);
+      expect((error as Error).message).toContain("[REDACTED]");
+    }
+  });
+
+  it.each(["network", "server"])("never retries a write after a %s failure", async (failure) => {
+    const fetchMock = vi.fn().mockImplementation(async () => {
+      if (failure === "network") throw new TypeError("connection lost after write");
+      return new Response(JSON.stringify({ error: { message: "temporary", code: 1 } }), { status: 500 });
+    });
+    const client = new ThreadsClient(makeConfig(), fetchMock as typeof fetch);
+    await expect(client.createMediaContainer({ mediaType: "TEXT", text: "test", autoPublishText: true })).rejects.toBeInstanceOf(ThreadsApiError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("never retries a delete after a lost response", async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError("connection lost"));
+    const client = new ThreadsClient(makeConfig(), fetchMock as typeof fetch);
+    await expect(client.deleteThread("1")).rejects.toBeInstanceOf(ThreadsApiError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("supports delete requests", async () => {
