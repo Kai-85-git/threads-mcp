@@ -6,7 +6,11 @@ import type { ThreadsClient } from "../threads/client.js";
 import { extractPaging, toPaginationQuery } from "../threads/client.js";
 import { approvalStatusSchema, defaultReplyFields, fail, ok, paginationSchema, threadFieldsSchema } from "./common.js";
 
-export function registerReplyTools(server: McpServer, deps: { client: ThreadsClient }): void {
+export function registerReplyTools(
+  server: McpServer,
+  deps: { client: ThreadsClient },
+  enableWriteTools = false
+): void {
   server.registerTool(
     "get_replies",
     {
@@ -30,30 +34,6 @@ export function registerReplyTools(server: McpServer, deps: { client: ThreadsCli
         });
       } catch (error) {
         return fail(error, { threadId });
-      }
-    }
-  );
-
-  server.registerTool(
-    "manage_reply",
-    {
-      title: "Manage Reply",
-      description: "Hide or unhide a top-level reply using the official manage_reply endpoint.",
-      inputSchema: z.object({
-        replyId: z.string().min(1),
-        action: z.enum(["hide", "unhide"])
-      })
-    },
-    async ({ replyId, action }) => {
-      try {
-        const result = await deps.client.manageReply(replyId, action === "hide");
-        return ok({
-          replyId,
-          action,
-          success: result.success
-        });
-      } catch (error) {
-        return fail(error, { replyId, action });
       }
     }
   );
@@ -110,6 +90,32 @@ export function registerReplyTools(server: McpServer, deps: { client: ThreadsCli
         });
       } catch (error) {
         return fail(error, { threadId, approvalStatus });
+      }
+    }
+  );
+
+  if (!enableWriteTools) return;
+
+  server.registerTool(
+    "manage_reply",
+    {
+      title: "Manage Reply",
+      description: "Hide or unhide a top-level reply using the official manage_reply endpoint.",
+      inputSchema: z.object({
+        replyId: z.string().min(1),
+        action: z.enum(["hide", "unhide"])
+      })
+    },
+    async ({ replyId, action }) => {
+      try {
+        const result = await deps.client.manageReply(replyId, action === "hide");
+        return ok({
+          replyId,
+          action,
+          success: result.success
+        });
+      } catch (error) {
+        return fail(error, { replyId, action });
       }
     }
   );

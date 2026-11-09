@@ -3,10 +3,34 @@ import { describe, expect, it, vi } from "vitest";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 import { ThreadsApiError } from "../src/threads/types.js";
+import { registerDraftTools } from "../src/tools/drafts.js";
 import { registerTools } from "../src/tools/index.js";
 
 describe("tool registration", () => {
-  it("registers the expected v1 tool names", () => {
+  const readTools = [
+    "get_me", "get_profile", "get_profile_threads", "get_publishing_limit",
+    "get_threads", "get_thread", "get_replies", "get_thread_conversation", "get_pending_replies",
+    "get_user_insights", "get_thread_insights", "search_threads", "get_mentions",
+    "search_locations", "get_location", "get_oembed", "validate_setup"
+  ];
+  const authTools = [
+    "exchange_code_for_token", "get_long_lived_access_token", "refresh_access_token", "get_app_access_token"
+  ];
+  const writeTools = [
+    "create_thread_container", "publish_thread", "create_and_publish_thread", "repost_thread",
+    "delete_thread", "manage_reply", "manage_pending_reply"
+  ];
+  const draftTools = ["save_draft", "get_draft", "list_drafts", "update_draft"];
+  const schedulingTools = ["schedule_draft", "cancel_scheduled_draft"];
+
+  it.each([
+    { options: {}, enableScheduling: false, extraTools: [] },
+    { options: { enableAuthTools: true }, enableScheduling: false, extraTools: authTools },
+    { options: { enableWriteTools: true }, enableScheduling: false, extraTools: writeTools },
+    { options: {}, enableScheduling: true, extraTools: schedulingTools }
+  ])("registers only the expected tools for $options and scheduling=$enableScheduling", ({
+    options, enableScheduling, extraTools
+  }) => {
     const registerTool = vi.fn();
     const fakeServer = {
       registerTool
@@ -15,39 +39,11 @@ describe("tool registration", () => {
     registerTools(fakeServer, {
       client: {} as never,
       config: {} as never
-    });
+    }, options);
+    registerDraftTools(fakeServer, {} as never, {} as never, enableScheduling);
 
     const names = registerTool.mock.calls.map((call) => call[0]);
-    expect(names).toEqual([
-      "exchange_code_for_token",
-      "get_long_lived_access_token",
-      "refresh_access_token",
-      "get_app_access_token",
-      "get_me",
-      "get_profile",
-      "get_profile_threads",
-      "get_publishing_limit",
-      "create_thread_container",
-      "publish_thread",
-      "create_and_publish_thread",
-      "repost_thread",
-      "get_threads",
-      "get_thread",
-      "get_replies",
-      "manage_reply",
-      "get_thread_conversation",
-      "get_pending_replies",
-      "manage_pending_reply",
-      "get_user_insights",
-      "get_thread_insights",
-      "search_threads",
-      "get_mentions",
-      "search_locations",
-      "get_location",
-      "delete_thread",
-      "get_oembed",
-      "validate_setup"
-    ]);
+    expect(names.sort()).toEqual([...readTools, ...draftTools, ...extraTools].sort());
   });
 
   it("supports create then publish", async () => {
@@ -64,7 +60,7 @@ describe("tool registration", () => {
     registerTools(fakeServer, {
       client: client as never,
       config: {} as never
-    });
+    }, { enableWriteTools: true });
 
     const handlers = new Map(registerTool.mock.calls.map((call) => [call[0], call[2]]));
     const createResult = await handlers.get("create_thread_container")({
@@ -93,7 +89,7 @@ describe("tool registration", () => {
     registerTools(fakeServer, {
       client: client as never,
       config: {} as never
-    });
+    }, { enableWriteTools: true });
 
     const handlers = new Map(registerTool.mock.calls.map((call) => [call[0], call[2]]));
     const result = await handlers.get("create_and_publish_thread")({
@@ -122,7 +118,7 @@ describe("tool registration", () => {
     registerTools(fakeServer, {
       client: client as never,
       config: {} as never
-    });
+    }, { enableWriteTools: true });
 
     const handlers = new Map(registerTool.mock.calls.map((call) => [call[0], call[2]]));
     const replies = await handlers.get("get_replies")({

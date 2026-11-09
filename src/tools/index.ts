@@ -13,16 +13,26 @@ import { registerReadingTools } from "./reading.js";
 import { registerReplyTools } from "./replies.js";
 import { registerThreadManagementTools } from "./thread_management.js";
 
-export function registerTools(server: McpServer, deps: ToolDeps): void {
-  registerAuthTools(server, deps);
+export function registerTools(
+  server: McpServer,
+  deps: ToolDeps,
+  options: { enableAuthTools?: boolean; enableWriteTools?: boolean } = {}
+): void {
+  if (options.enableAuthTools) {
+    registerAuthTools(server, deps);
+  }
+
+  if (options.enableWriteTools) {
+    registerPublishingTools(server, deps);
+    registerThreadManagementTools(server, deps);
+  }
+
   registerProfileTools(server, deps);
-  registerPublishingTools(server, deps);
   registerReadingTools(server, deps);
-  registerReplyTools(server, deps);
+  registerReplyTools(server, deps, options.enableWriteTools);
   registerInsightTools(server, deps);
   registerDiscoveryTools(server, deps);
   registerLocationTools(server, deps);
-  registerThreadManagementTools(server, deps);
   registerEmbedTools(server, deps);
   registerDiagnosticTools(server, deps);
 }

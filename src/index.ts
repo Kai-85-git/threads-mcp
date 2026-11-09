@@ -23,19 +23,29 @@ async function main(): Promise<void> {
     return;
   }
 
+  const enableScheduling = process.argv.includes("--enable-scheduling");
   const server = new McpServer(
     {
       name: "threads-mcp",
       version: "0.0.0"
     },
     {
-      instructions:
-        "Use save_draft for local drafts and schedule_draft only when the user requests future publication. Local drafts work before Threads authentication. Reuse requestId when retrying a save, and fetch the latest revision before updating or scheduling. Threads API operations require THREADS_ACCESS_TOKEN."
+      instructions: [
+        "Use save_draft for local drafts. Local drafts work before Threads authentication.",
+        "Reuse requestId when retrying a save, and fetch the latest revision before updating.",
+        "Threads API operations require THREADS_ACCESS_TOKEN.",
+        ...(enableScheduling
+          ? ["Use schedule_draft only when the user requests future publication. Fetch the latest revision before scheduling."]
+          : [])
+      ].join(" ")
     }
   );
 
-  registerTools(server, { client, config });
-  registerDraftTools(server, drafts, client);
+  registerTools(server, { client, config }, {
+    enableAuthTools: process.argv.includes("--enable-auth-tools"),
+    enableWriteTools: process.argv.includes("--enable-write-tools")
+  });
+  registerDraftTools(server, drafts, client, enableScheduling);
 
   const transport = new StdioServerTransport();
   await server.connect(transport);

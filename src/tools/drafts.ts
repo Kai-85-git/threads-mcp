@@ -6,7 +6,12 @@ import { fail, ok } from "./common.js";
 
 const identity = { draftId: z.string().uuid(), revision: z.number().int().positive() };
 
-export function registerDraftTools(server: McpServer, store: DraftStore, client: ThreadsClient): void {
+export function registerDraftTools(
+  server: McpServer,
+  store: DraftStore,
+  client: ThreadsClient,
+  enableScheduling = false
+): void {
   server.registerTool("save_draft", {
     title: "Save Local Threads Draft",
     description: "PC内に下書きを保存します。同じ処理の再試行では同じrequestIdを指定してください。",
@@ -53,6 +58,8 @@ export function registerDraftTools(server: McpServer, store: DraftStore, client:
       return fail(error);
     }
   });
+
+  if (!enableScheduling) return;
 
   server.registerTool("schedule_draft", {
     title: "Schedule Threads Draft",

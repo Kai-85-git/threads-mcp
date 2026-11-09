@@ -25,7 +25,19 @@ npm run auth:import
 古いトークンの失効はMeta側で行ってください。認証用の補助画面は、stateを確認したうえで固定の文字列だけを表示します。
 認証やアクセス権の変更は、Metaの画面でご本人が行います。
 
-認証ツールはトークンを返すため、普段のCodex設定では公開・削除・認証ツールを有効にせず、必要な読み取りと下書きのツールに絞ってください。
+## 初期設定で使える機能
+
+標準起動では、Threadsの読み取り・分析とPC内の下書き保存・編集が使えます。
+追加の機能が必要なときは、MCPクライアントの `args` で起動ファイルの後ろに、使う機能のオプションを加えます。
+
+| 起動オプション | 追加される機能 |
+|---|---|
+| `--enable-scheduling` | 予約投稿の登録と取り消し |
+| `--enable-write-tools` | 即時投稿、再投稿、投稿の削除、返信の管理 |
+| `--enable-auth-tools` | トークンの発行・交換・更新。結果にはトークンが含まれます |
+
+トークンの設定には上記の認証ツールを開く代わりに、通常は `npm run auth:import` を使います。
+MCPクライアントでツールを個別に制限できる場合は、実際に使うものだけを許可してください。
 
 ## IRIS版の下書きと予約投稿
 
@@ -50,7 +62,8 @@ npm run auth:import
 }
 ```
 
-予約する場合は `THREADS_ACCESS_TOKEN` を `.env` に保存し、投稿権限
+予約する場合はMCPクライアントの起動オプションに `--enable-scheduling` を追加します。
+トークンを `.env` に保存し、投稿権限
 `threads_content_publish` を許可してください。`get_draft` で内容を確認してから、
 `schedule_draft` に `draftId`、`revision`、`scheduledAt` を渡します。
 日時には `2026-11-09T09:00:00+09:00` のようにタイムゾーンを含めます。
@@ -123,7 +136,12 @@ npm run auth:token
 node dist/src/index.js
 ```
 
-6. Call `validate_setup` before using publish or moderation flows against a real account.
+6. Call `validate_setup` to check the permissions needed for your workflow.
+
+The default server exposes Threads read and analysis tools and local draft tools.
+Pass `--enable-scheduling` for scheduling and cancellation, `--enable-write-tools`
+for publishing, deleting, and moderating, or `--enable-auth-tools` for tools that return tokens.
+Each option enables its own group.
 
 ## Tool catalog
 
@@ -318,19 +336,18 @@ The repository currently covers these official Threads API families:
 
 ## Local MCP config example
 
-Example Claude Desktop style config:
+Example Claude Desktop style config. Point Node's `--env-file` option to a private local `.env` file.
+If you omit it, the server looks for `.env` in its working directory.
 
 ```json
 {
   "mcpServers": {
     "threads": {
       "command": "node",
-      "args": ["/absolute/path/to/threads-mcp/dist/src/index.js"],
-      "env": {
-        "THREADS_ACCESS_TOKEN": "thdt_your_user_access_token",
-        "THREADS_APP_ID": "optional_app_id",
-        "THREADS_APP_SECRET": "optional_app_secret"
-      }
+      "args": [
+        "--env-file=/absolute/path/to/threads-mcp/.env",
+        "/absolute/path/to/threads-mcp/dist/src/index.js"
+      ]
     }
   }
 }
@@ -373,7 +390,8 @@ Suggested manual checks:
 2. Run `npm test` to execute the schema, client, and tool registration tests.
 3. Start the server with `node dist/src/index.js`.
 4. Call `validate_setup` first with a real token.
-5. Exercise `create_thread_container` and `publish_thread` against a test Threads account.
+5. To test publishing on a test Threads account, start with `--enable-write-tools` and exercise
+   `create_thread_container` and `publish_thread`.
 
 ## Known limitations
 
