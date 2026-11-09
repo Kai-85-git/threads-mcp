@@ -37,6 +37,18 @@ type ContainerStatus = {
 
 const RETRYABLE_META_CODES = new Set([1, 2, 4, 17, 341, 613]);
 
+function graphObjectId(id: string): string {
+  // Keep object IDs separate from named Graph endpoints and URL syntax.
+  if (!id || /[^0-9]/.test(id)) {
+    throw new ThreadsApiError({ message: "Threads object ID must contain only digits.", status: 400 });
+  }
+  return id;
+}
+
+function graphUserId(id: string): string {
+  return id === "me" ? id : graphObjectId(id);
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -144,7 +156,7 @@ export class ThreadsClient {
   }
 
   async getMe(fields?: string[]): Promise<ThreadsProfile> {
-    return this.request<ThreadsProfile>("GET", `/${this.config.userId}`, {
+    return this.request<ThreadsProfile>("GET", `/${graphUserId(this.config.userId)}`, {
       query: {
         fields
       }
@@ -167,27 +179,27 @@ export class ThreadsClient {
   }
 
   async getPublishingLimit(): Promise<ThreadsPublishingLimit> {
-    return this.request<ThreadsPublishingLimit>("GET", `/${this.config.userId}/threads_publishing_limit`);
+    return this.request<ThreadsPublishingLimit>("GET", `/${graphUserId(this.config.userId)}/threads_publishing_limit`);
   }
 
   async createMediaContainer(input: QueryRecord, userId = this.config.userId): Promise<{ id: string }> {
-    return this.request<{ id: string }>("POST", `/${userId}/threads`, {
+    return this.request<{ id: string }>("POST", `/${graphUserId(userId)}/threads`, {
       body: input
     });
   }
 
   async publishThread(creationId: string, userId = this.config.userId): Promise<{ id: string }> {
-    return this.request<{ id: string }>("POST", `/${userId}/threads_publish`, {
+    return this.request<{ id: string }>("POST", `/${graphUserId(userId)}/threads_publish`, {
       body: { creationId }
     });
   }
 
   async createRepostContainer(threadId: string): Promise<{ id: string }> {
-    return this.request<{ id: string }>("POST", `/${threadId}/repost`);
+    return this.request<{ id: string }>("POST", `/${graphObjectId(threadId)}/repost`);
   }
 
   async getContainerStatus(containerId: string): Promise<ContainerStatus> {
-    return this.request<ContainerStatus>("GET", `/${containerId}`, {
+    return this.request<ContainerStatus>("GET", `/${graphObjectId(containerId)}`, {
       query: {
         fields: ["id", "status", "error_message"]
       }
@@ -224,13 +236,13 @@ export class ThreadsClient {
   }
 
   async getThreads(params: QueryRecord, userId = this.config.userId): Promise<ThreadsListResponse<ThreadsMedia>> {
-    return this.request<ThreadsListResponse<ThreadsMedia>>("GET", `/${userId}/threads`, {
+    return this.request<ThreadsListResponse<ThreadsMedia>>("GET", `/${graphUserId(userId)}/threads`, {
       query: params
     });
   }
 
   async getThread(threadId: string, fields?: string[]): Promise<ThreadsMedia> {
-    return this.request<ThreadsMedia>("GET", `/${threadId}`, {
+    return this.request<ThreadsMedia>("GET", `/${graphObjectId(threadId)}`, {
       query: {
         fields
       }
@@ -238,47 +250,47 @@ export class ThreadsClient {
   }
 
   async getReplies(threadId: string, params: QueryRecord): Promise<ThreadsListResponse<ThreadsMedia>> {
-    return this.request<ThreadsListResponse<ThreadsMedia>>("GET", `/${threadId}/replies`, {
+    return this.request<ThreadsListResponse<ThreadsMedia>>("GET", `/${graphObjectId(threadId)}/replies`, {
       query: params
     });
   }
 
   async getConversation(threadId: string, params: QueryRecord): Promise<ThreadsListResponse<ThreadsMedia>> {
-    return this.request<ThreadsListResponse<ThreadsMedia>>("GET", `/${threadId}/conversation`, {
+    return this.request<ThreadsListResponse<ThreadsMedia>>("GET", `/${graphObjectId(threadId)}/conversation`, {
       query: params
     });
   }
 
   async getPendingReplies(threadId: string, params: QueryRecord): Promise<ThreadsListResponse<ThreadsMedia>> {
-    return this.request<ThreadsListResponse<ThreadsMedia>>("GET", `/${threadId}/pending_replies`, {
+    return this.request<ThreadsListResponse<ThreadsMedia>>("GET", `/${graphObjectId(threadId)}/pending_replies`, {
       query: params
     });
   }
 
   async manageReply(replyId: string, hide: boolean): Promise<{ success: boolean }> {
-    return this.request<{ success: boolean }>("POST", `/${replyId}/manage_reply`, {
+    return this.request<{ success: boolean }>("POST", `/${graphObjectId(replyId)}/manage_reply`, {
       body: { hide }
     });
   }
 
   async managePendingReply(replyId: string, approve: boolean): Promise<{ success: boolean }> {
-    return this.request<{ success: boolean }>("POST", `/${replyId}/manage_pending_reply`, {
+    return this.request<{ success: boolean }>("POST", `/${graphObjectId(replyId)}/manage_pending_reply`, {
       body: { approve }
     });
   }
 
   async deleteThread(threadId: string): Promise<ThreadsDeleteResponse> {
-    return this.request<ThreadsDeleteResponse>("DELETE", `/${threadId}`);
+    return this.request<ThreadsDeleteResponse>("DELETE", `/${graphObjectId(threadId)}`);
   }
 
   async getUserInsights(params: QueryRecord, userId = this.config.userId): Promise<ThreadsListResponse<ThreadsInsight>> {
-    return this.request<ThreadsListResponse<ThreadsInsight>>("GET", `/${userId}/threads_insights`, {
+    return this.request<ThreadsListResponse<ThreadsInsight>>("GET", `/${graphUserId(userId)}/threads_insights`, {
       query: params
     });
   }
 
   async getThreadInsights(threadId: string, metrics: string[]): Promise<ThreadsListResponse<ThreadsInsight>> {
-    return this.request<ThreadsListResponse<ThreadsInsight>>("GET", `/${threadId}/insights`, {
+    return this.request<ThreadsListResponse<ThreadsInsight>>("GET", `/${graphObjectId(threadId)}/insights`, {
       query: {
         metric: metrics
       }
@@ -286,7 +298,7 @@ export class ThreadsClient {
   }
 
   async probeReadRepliesScope(): Promise<void> {
-    await this.request("GET", `/${this.config.userId}/replies`, {
+    await this.request("GET", `/${graphUserId(this.config.userId)}/replies`, {
       query: {
         fields: ["id"],
         limit: 1
@@ -301,7 +313,7 @@ export class ThreadsClient {
   }
 
   async getMentions(params: QueryRecord): Promise<ThreadsListResponse<ThreadsMedia>> {
-    return this.request<ThreadsListResponse<ThreadsMedia>>("GET", `/${this.config.userId}/mentions`, {
+    return this.request<ThreadsListResponse<ThreadsMedia>>("GET", `/${graphUserId(this.config.userId)}/mentions`, {
       query: params
     });
   }
@@ -313,7 +325,7 @@ export class ThreadsClient {
   }
 
   async getLocation(locationId: string, fields?: string[]): Promise<ThreadsLocation> {
-    return this.request<ThreadsLocation>("GET", `/${locationId}`, {
+    return this.request<ThreadsLocation>("GET", `/${graphObjectId(locationId)}`, {
       query: { fields }
     });
   }

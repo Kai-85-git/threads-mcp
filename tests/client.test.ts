@@ -37,6 +37,33 @@ describe("ThreadsClient", () => {
     });
   });
 
+  it("reads a numeric post ID without losing precision", async () => {
+    const id = "18397562482057936123";
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id })));
+    const client = new ThreadsClient(makeConfig(), fetchMock as typeof fetch);
+
+    await expect(client.getThread(id, ["id"])).resolves.toEqual({ id });
+    expect(new URL(fetchMock.mock.calls[0][0]).pathname).toBe(`/v1.0/${id}`);
+  });
+
+  it.each([
+    "refresh_access_token",
+    "refresh_access_token?grant_type=th_refresh_token",
+    "../refresh_access_token?grant_type=th_refresh_token",
+    "123/../refresh_access_token",
+    "123%2f..%2frefresh_access_token",
+    "123\n"
+  ])("rejects a nonnumeric ID before calling the API (%j)", async (id) => {
+    const fetchMock = vi.fn();
+    const client = new ThreadsClient(makeConfig(), fetchMock as typeof fetch);
+
+    await expect(client.getThread(id, [])).rejects.toMatchObject({ status: 400 });
+    await expect(client.getThreads({}, id)).rejects.toMatchObject({ status: 400 });
+    await expect(client.getThreadInsights(id, ["views"])).rejects.toMatchObject({ status: 400 });
+    await expect(client.getLocation(id, [])).rejects.toMatchObject({ status: 400 });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("removes credentials and untrusted origins from pagination URLs", () => {
     const paging = extractPaging({
       cursors: { after: "cursor-1" },
@@ -137,7 +164,7 @@ describe("ThreadsClient", () => {
   it("serializes insight metrics as a comma-separated list", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [] })));
     const client = new ThreadsClient(makeConfig(), fetchMock as typeof fetch);
-    await client.getThreadInsights("post-1", ["views", "likes"]);
+    await client.getThreadInsights("123456", ["views", "likes"]);
     expect(new URL(fetchMock.mock.calls[0][0]).searchParams.get("metric")).toBe("views,likes");
   });
 
