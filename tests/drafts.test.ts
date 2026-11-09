@@ -69,11 +69,11 @@ describe("local drafts and publishing", () => {
         }
       } else if (request.method === "POST") {
         creates += 1;
-        response.end(JSON.stringify({ id: "container" }));
-      } else if (path.endsWith("/container")) {
-        response.end(JSON.stringify({ id: "container", status: "FINISHED" }));
+        response.end(JSON.stringify({ id: "123456" }));
+      } else if (path.endsWith("/123456")) {
+        response.end(JSON.stringify({ id: "123456", status: "FINISHED" }));
       } else {
-        response.end(JSON.stringify({ id: "account" }));
+        response.end(JSON.stringify({ id: "100001" }));
       }
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -83,7 +83,7 @@ describe("local drafts and publishing", () => {
       THREADS_API_BASE_URL: "http://127.0.0.1:" + port + "/v1.0"
     }));
     try {
-      async function addDueJob(requestId: string, accountId = "account") {
+      async function addDueJob(requestId: string, accountId = "100001") {
         const draft = await store.save(requestId, { kind: "text", text: "fixture" });
         return store.change(draft.id, 1, ["draft"], (entry) => {
           entry.accountId = accountId;
@@ -105,7 +105,7 @@ describe("local drafts and publishing", () => {
       await publishDueDrafts(store, client);
       expect(publishes).toBe(2);
 
-      const otherAccount = await addDueJob("publish-3", "different-account");
+      const otherAccount = await addDueJob("publish-3", "100002");
       await publishDueDrafts(store, client);
       expect((await store.get(otherAccount.id)).status).toBe("failed");
       expect(creates).toBe(2);
