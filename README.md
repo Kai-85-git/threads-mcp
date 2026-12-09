@@ -306,7 +306,19 @@ Optional flags:
 
 The server models official container options in camelCase and serializes them internally to the snake_case parameters expected by the Threads API.
 
-Supported inputs include:
+`create_thread_container` and `create_and_publish_thread` take the post under `content`, the same shape as `save_draft`. Choose the post type with `content.kind` (`text`, `image`, `video`, `carousel`, or `reply`):
+
+```json
+{"content": {"kind": "text", "text": "..."}}
+```
+
+```json
+{"content": {"kind": "image", "imageUrl": "https://example.com/photo.jpg", "text": "..."}}
+```
+
+Earlier builds took these fields at the top level (`{"kind": "text", "text": "..."}`). That shape is now rejected, because MCP clients were never told that `kind` existed.
+
+Supported inputs inside `content` include:
 
 - Common fields: `text`, `replyControl`, `replyToId`, `quotePostId`, `topicTag`, `locationId`, `textEntities`, `allowlistedCountryCodes`
 - Text-only fields: `linkAttachment`, `pollAttachment`, `textAttachment`, `gifAttachment`, `enableReplyApprovals`, `autoPublishText`, `isGhostPost`

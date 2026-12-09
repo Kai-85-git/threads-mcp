@@ -280,12 +280,13 @@ export function registerPublishingTools(server: McpServer, deps: { client: Threa
     "create_thread_container",
     {
       title: "Create Thread Container",
-      description: "Create a Threads media container using only officially documented publish parameters.",
-      inputSchema: publishThreadInputSchema
+      description: "Create a Threads media container using only officially documented publish parameters. Put the post in `content` and choose its type with `content.kind` (text, image, video, carousel, or reply). Example: {\"content\": {\"kind\": \"text\", \"text\": \"Hello\"}}",
+      // MCP clients are only told about object schemas, so the union is nested under one key.
+      inputSchema: z.object({ content: publishThreadInputSchema })
     },
-    async (input) => {
+    async ({ content }) => {
       try {
-        return ok(await createContainer(deps.client, input));
+        return ok(await createContainer(deps.client, content));
       } catch (error) {
         return fail(error);
       }
@@ -319,20 +320,22 @@ export function registerPublishingTools(server: McpServer, deps: { client: Threa
     "create_and_publish_thread",
     {
       title: "Create And Publish Thread",
-      description: "Create a Threads container and then publish it, returning both IDs.",
-      inputSchema: publishThreadInputSchema.superRefine((value, ctx) => {
-        if ((value.kind === "text" || value.kind === "reply") && value.autoPublishText) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            message: "autoPublishText cannot be used with create_and_publish_thread because this tool already performs the publish step",
-            path: ["autoPublishText"]
-          });
-        }
+      description: "Create a Threads container and then publish it, returning both IDs. Put the post in `content` and choose its type with `content.kind` (text, image, video, carousel, or reply). Example: {\"content\": {\"kind\": \"text\", \"text\": \"Hello\"}}",
+      inputSchema: z.object({
+        content: publishThreadInputSchema.superRefine((value, ctx) => {
+          if ((value.kind === "text" || value.kind === "reply") && value.autoPublishText) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              message: "autoPublishText cannot be used with create_and_publish_thread because this tool already performs the publish step",
+              path: ["autoPublishText"]
+            });
+          }
+        })
       })
     },
-    async (input) => {
+    async ({ content }) => {
       try {
-        const container = await createContainer(deps.client, input);
+        const container = await createContainer(deps.client, content);
         await deps.client.waitForContainerReady(container.containerId);
         const publishResult = await deps.client.publishThread(container.containerId);
 

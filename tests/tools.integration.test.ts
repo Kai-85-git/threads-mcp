@@ -64,8 +64,7 @@ describe("tool registration", () => {
 
     const handlers = new Map(registerTool.mock.calls.map((call) => [call[0], call[2]]));
     const createResult = await handlers.get("create_thread_container")({
-      kind: "text",
-      text: "hello"
+      content: { kind: "text", text: "hello" }
     });
     const publishResult = await handlers.get("publish_thread")({
       creationId: "container-1"
@@ -93,9 +92,7 @@ describe("tool registration", () => {
 
     const handlers = new Map(registerTool.mock.calls.map((call) => [call[0], call[2]]));
     const result = await handlers.get("create_and_publish_thread")({
-      kind: "reply",
-      text: "reply",
-      replyToId: "parent-1"
+      content: { kind: "reply", text: "reply", replyToId: "parent-1" }
     });
 
     expect(result.structuredContent.containerId).toBe("container-2");
