@@ -73,8 +73,11 @@ Windowsでは、ビルド後にPowerShellで次のコマンドを実行すると
 タスクスケジューラに `IRIS Threads MCP Scheduler` を無効の状態で登録します。
 
 ```powershell
-./scripts/install-scheduler.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\install-scheduler.ps1
 ```
+
+Windowsの既定の設定ではスクリプトの実行が止められるため、`-ExecutionPolicy Bypass` を付けています。
+この指定はこの1回の実行にだけ効き、PCの設定は変わりません。
 
 予約投稿を実際に使うときに、次のコマンドで有効にします。
 有効にすると1分ごとに予約を確認します。
@@ -83,7 +86,12 @@ Windowsでは、ビルド後にPowerShellで次のコマンドを実行すると
 Enable-ScheduledTask -TaskName 'IRIS Threads MCP Scheduler'
 ```
 
-登録と有効化を同時に行う場合は `./scripts/install-scheduler.ps1 -Enable` を使います。
+登録と有効化を同時に行う場合は、同じ形で `-Enable` を付けます。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install-scheduler.ps1 -Enable
+```
+
 WindowsにログインしてPCが起動している間に動作します。起動や復帰が予約時刻より
 遅れた場合は、次の実行で期限を過ぎた予約を公開します。
 一度だけ実行する場合は `node dist/src/index.js --run-due` を使います。
