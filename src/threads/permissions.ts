@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { SetupError } from "./failures.js";
 
 /** Limit a local credential or executable path to its owner and OS administrators. */
 export function restrictLocalAccessSync(target: string): void {
@@ -31,6 +32,7 @@ ${directory ? "[IO.Directory]::SetAccessControl($target, $acl)" : "[IO.File]::Se
       stdio: ["ignore", "pipe", "pipe"]
     });
   } catch {
-    throw new Error("Windowsの保存先のアクセス権を制限できませんでした。認証情報は書き込んでいません。");
+    throw new SetupError(`Windowsの保存先のアクセス権を制限できませんでした: ${resolved}
+認証情報は書き込んでいません。`);
   }
 }
