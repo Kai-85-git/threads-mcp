@@ -32,6 +32,20 @@ export function loadThreadsConfig(env: NodeJS.ProcessEnv = process.env): Threads
   };
 }
 
+// An empty value means "use the default". Number("") is 0, which would silently remove the limit.
+const blankAsUnset = (value: unknown) => (typeof value === "string" && value.trim() === "" ? undefined : value);
+
+const schedulerEnvSchema = z.object({
+  THREADS_SCHEDULE_MAX_DELAY_MINUTES: z.preprocess(blankAsUnset, z.coerce.number().int().min(0).default(1440))
+});
+
+/** Settings used only by the scheduled run (`--run-due`). */
+export function loadSchedulerConfig(env: NodeJS.ProcessEnv = process.env): { maxDelayMinutes: number } {
+  const parsed = schedulerEnvSchema.parse(env);
+  // 0 turns the limit off.
+  return { maxDelayMinutes: parsed.THREADS_SCHEDULE_MAX_DELAY_MINUTES };
+}
+
 export function previewToken(token: string): string {
   return token ? "[REDACTED]" : "[NOT SET]";
 }

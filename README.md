@@ -126,9 +126,67 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-scheduler.ps1 -Enable
 ```
 
 WindowsにログインしてPCが起動している間に動作します。起動や復帰が予約時刻より
-遅れた場合は、次の実行で期限を過ぎた予約を公開します。
+遅れた場合は、次の実行で期限を過ぎた予約を公開します。ただし、予約時刻から24時間以上
+遅れた予約は公開しません（下の「遅れすぎた予約は公開しない」を参照）。
 一度だけ実行する場合は `node dist/src/index.js --run-due` を使います。
 タスクを止める場合は `Disable-ScheduledTask -TaskName 'IRIS Threads MCP Scheduler'` を実行します。
+
+### Mac / Linuxで予約を実行する
+
+Mac / Linuxでは、`--run-due` を1分ごとに実行する設定を自分で追加します。cronの例です。
+`crontab -e` で次の1行を追加し、2つのパスを自分の環境に合わせてください。nodeのパスは `which node` で確認できます。
+
+```
+* * * * * cd /absolute/path/to/threads-mcp && /usr/local/bin/node dist/src/index.js --run-due >/dev/null 2>&1
+```
+
+実行の結果は、下で説明する `scheduler-status.json` に記録されます。
+
+### 予約の実行が読む設定
+
+予約の実行（Windowsのタスク、cron、手動の `--run-due`）は、リポジトリ直下の `.env` を読みます。
+MCPクライアントの設定に書いたトークンや環境変数は、予約の実行には使われません。
+
+- トークンは `npm run auth:import` でリポジトリ直下の `.env` に保存します。
+- `THREADS_DATA_DIR` で保存先を変えている場合は、MCPクライアント側とリポジトリ直下の `.env` に同じ値を設定します。
+  値が違うと、予約の実行は別のフォルダーを見るため、予約した投稿が公開されません。
+
+### 予約が実行されていないときの警告
+
+予約の実行は画面に何も表示しないため、失敗に気づけるよう、実行のたびに結果を保存先の
+`scheduler-status.json`（既定では `~/.threads-mcp/scheduler-status.json`）に記録します。
+
+| 項目 | 内容 |
+|---|---|
+| `lastRunAt` | 最後に実行した日時 |
+| `ok` | 最後の実行が成功したか |
+| `lastSuccessAt` | 最後に成功した日時 |
+| `failingSince` | 失敗が続いている場合、最初に失敗した日時 |
+| `consecutiveFailures` | 続けて失敗した回数 |
+| `error` | 失敗の原因。Threads側の応答文やトークンは含めません |
+
+`list_drafts` と `schedule_draft` の結果には、この記録をもとにした `scheduler` が付きます。
+次のどちらかに当てはまると `scheduler.warning` に説明が入り、AIがその内容を伝えます。
+
+- 最後の実行が失敗している：いつから、何回続けて失敗しているか、原因、解消するまで公開されないこと
+- 予約があるのに、10分以上実行した記録がない：タスクの有効化や `--run-due` の定期実行の方法
+
+予約も実行の記録もないときは、`scheduler` は付きません。
+
+### トークンの期限は約60日
+
+Threadsの長期トークンは約60日で失効します。失効すると予約は `scheduled` のまま公開されず、
+`scheduler.warning` に認証の失敗が表示されます。「トークンの取得と更新」の手順で新しいトークンを発行し、
+`npm run auth:import` で入れ替えてください。入れ替えると、次の実行で、遅れが24時間以内の予約が公開されます。
+
+### 遅れすぎた予約は公開しない
+
+トークンの失効やPCの停止で実行が止まっている間に予約がたまると、復旧した瞬間にまとめて公開されてしまいます。
+これを防ぐため、予約時刻から24時間以上遅れた予約は公開せず、`failed` にして理由を残します。
+公開する場合は、`update_draft` で下書きに戻してから、`schedule_draft` で日時を指定し直します。
+
+上限は、リポジトリ直下の `.env` の `THREADS_SCHEDULE_MAX_DELAY_MINUTES` で変えられます。単位は分で、既定は `1440`（24時間）です。
+`0` にすると上限がなくなり、どれだけ遅れた予約も公開します。空のままなら既定の値になります。
 
 公開前の準備に失敗した予約は `failed` になります。内容や認証を確認して
 `update_draft` で下書きに戻せます。公開結果が不明な場合や処理が中断された場合は
@@ -279,6 +337,7 @@ Optional:
 - `THREADS_TIMEOUT_MS`
 - `THREADS_PUBLISH_STATUS_TIMEOUT_MS`
 - `THREADS_PUBLISH_STATUS_POLL_INTERVAL_MS`
+- `THREADS_SCHEDULE_MAX_DELAY_MINUTES` (scheduled runs only; default `1440`, `0` for no limit)
 
 Copy `.env.example` and set at least the access token. `THREADS_APP_ID` and `THREADS_APP_SECRET` are also needed for the auth helper tools and for `get_oembed` when you do not pass an explicit app access token.
 

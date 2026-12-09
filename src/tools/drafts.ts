@@ -1,10 +1,23 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ThreadsClient } from "../threads/client.js";
+import { readSchedulerStatus, summarizeScheduler } from "../drafts/scheduler-status.js";
+import type { SchedulerSummary } from "../drafts/scheduler-status.js";
 import { DraftStore, draftContentSchema, draftStatusSchema } from "../drafts/store.js";
 import { fail, ok } from "./common.js";
 
 const identity = { draftId: z.string().uuid(), revision: z.number().int().positive() };
+
+// Extra information for the user. A problem reading it must never fail the tool itself.
+async function schedulerSummary(store: DraftStore): Promise<{ scheduler?: SchedulerSummary }> {
+  try {
+    const [status, scheduled] = await Promise.all([readSchedulerStatus(store.directory), store.list("scheduled")]);
+    const scheduler = summarizeScheduler(status, scheduled.length);
+    return scheduler ? { scheduler } : {};
+  } catch {
+    return {};
+  }
+}
 
 export function registerDraftTools(
   server: McpServer,
@@ -37,12 +50,13 @@ export function registerDraftTools(
   });
 
   server.registerTool("list_drafts", {
-    title: "List Local Threads Drafts", description: "PC内の下書き・予約・公開結果の一覧を取得します。",
+    title: "List Local Threads Drafts", description: "PC内の下書き・予約・公開結果の一覧を取得します。結果に scheduler.warning があるときは、予約投稿が実行されていません。内容をユーザーに伝えてください。",
     annotations: { readOnlyHint: true },
     inputSchema: z.object({ status: draftStatusSchema.optional() })
   }, async ({ status }) => {
     try {
-      return ok({ drafts: await store.list(status) });
+      const drafts = await store.list(status);
+      return ok({ drafts, ...(await schedulerSummary(store)) });
     } catch (error) {
       return fail(error);
     }
@@ -63,13 +77,14 @@ export function registerDraftTools(
 
   server.registerTool("schedule_draft", {
     title: "Schedule Threads Draft",
-    description: "確認済みの下書きを指定日時に公開する予約を保存します。日時は2026-11-09T09:00:00+09:00の形式です。Windowsの実行タスクは通常無効です。ユーザーが予約投稿を実際に使うときに有効にしてください。",
+    description: "確認済みの下書きを指定日時に公開する予約を保存します。日時は2026-11-09T09:00:00+09:00の形式です。Windowsの実行タスクは通常無効です。ユーザーが予約投稿を実際に使うときに有効にしてください。結果に scheduler.warning があるときは、このままでは公開されません。内容をユーザーに伝えてください。",
     inputSchema: z.object({ ...identity, scheduledAt: z.string().datetime({ offset: true }) })
   }, async ({ draftId, revision, scheduledAt }) => {
     try {
       const account = await client.getMe(["id"]);
       await client.getPublishingLimit();
-      return ok({ draft: await store.schedule(draftId, revision, scheduledAt, account.id) });
+      const draft = await store.schedule(draftId, revision, scheduledAt, account.id);
+      return ok({ draft, ...(await schedulerSummary(store)) });
     } catch (error) {
       return fail(error);
     }

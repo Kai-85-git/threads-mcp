@@ -8,20 +8,37 @@ import { ThreadsClient } from "./threads/client.js";
 import { loadEnvFile } from "./threads/env.js";
 import { registerTools } from "./tools/index.js";
 import { DraftStore } from "./drafts/store.js";
-import { publishDueDrafts } from "./drafts/publisher.js";
+import { runDue } from "./drafts/run-due.js";
 import { registerDraftTools } from "./tools/drafts.js";
 
+// One scheduler run. It loads its own settings so that a broken setting is recorded too.
+async function runDueOnce(): Promise<void> {
+  const result = await runDue();
+  if (result.outcome === "failed") {
+    process.stderr.write(`予約投稿を実行できませんでした。${result.error}\n`);
+    process.exitCode = 1;
+    return;
+  }
+  if (result.outcome === "skipped") {
+    process.stdout.write(JSON.stringify({ results: [], skipped: "another run is in progress" }) + "\n");
+    return;
+  }
+  process.stdout.write(JSON.stringify({ results: result.results.map(({ id, status, threadId }) => ({ id, status, threadId })) }) + "\n");
+  if (!result.recorded) {
+    process.stderr.write("実行結果を scheduler-status.json に記録できませんでした。保存先のフォルダーに書き込めるか確認してください。\n");
+  }
+}
+
 async function main(): Promise<void> {
+  if (process.argv.includes("--run-due")) {
+    await runDueOnce();
+    return;
+  }
+
   loadEnvFile();
   const config = loadThreadsConfig();
   const client = new ThreadsClient(config);
   const drafts = new DraftStore();
-
-  if (process.argv.includes("--run-due")) {
-    const results = await publishDueDrafts(drafts, client);
-    process.stdout.write(JSON.stringify({ results: results.map(({ id, status, threadId }) => ({ id, status, threadId })) }) + "\n");
-    return;
-  }
 
   const enableScheduling = process.argv.includes("--enable-scheduling");
   const server = new McpServer(
@@ -34,6 +51,7 @@ async function main(): Promise<void> {
         "Use save_draft for local drafts. Local drafts work before Threads authentication.",
         "Reuse requestId when retrying a save, and fetch the latest revision before updating.",
         "Threads API operations require THREADS_ACCESS_TOKEN.",
+        "If a tool result contains scheduler.warning, tell the user what it says: scheduled posts are not being published until it is resolved.",
         ...(enableScheduling
           ? ["Use schedule_draft only when the user requests future publication. Fetch the latest revision before scheduling."]
           : [])
