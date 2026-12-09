@@ -33,11 +33,16 @@ export type Draft = z.infer<typeof draftSchema>;
 export type DraftContent = z.infer<typeof draftContentSchema>;
 type State = z.infer<typeof stateSchema>;
 
+/** Where drafts and the scheduler's status are kept. */
+export function resolveDataDirectory(env: NodeJS.ProcessEnv = process.env): string {
+  return resolve(env.THREADS_DATA_DIR || join(homedir(), ".threads-mcp"));
+}
+
 export class DraftStore {
   readonly directory: string;
   private readonly file: string;
 
-  constructor(directory = process.env.THREADS_DATA_DIR || join(homedir(), ".threads-mcp")) {
+  constructor(directory = resolveDataDirectory()) {
     this.directory = resolve(directory);
     this.file = join(this.directory, "drafts.json");
   }

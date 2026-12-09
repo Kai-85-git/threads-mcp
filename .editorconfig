@@ -1,0 +1,6 @@
+root = true
+
+# Windows PowerShell 5.1 reads a script without a BOM in the system code page
+# (CP932 on Japanese Windows), which breaks Japanese string literals.
+[*.ps1]
+charset = utf-8-bom

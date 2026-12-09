@@ -25,6 +25,39 @@ npm run auth:import
 古いトークンの失効はMeta側で行ってください。認証用の補助画面は、stateを確認したうえで固定の文字列だけを表示します。
 認証やアクセス権の変更は、Metaの画面でご本人が行います。
 
+## トークンの取得と更新
+
+トークンはMetaの画面で発行し、`npm run auth:import` で取り込みます。初めて設定するときも、あとで入れ替えるときも同じ手順です。
+
+1. [Meta for Developers](https://developers.facebook.com/apps/) で、Threads用のアプリを開きます。
+2. `Use Cases` → `Threads` → `Customize` → `Settings` を開き、投稿に使うThreadsアカウントをThreadsテスターとして追加します。
+3. そのアカウントでThreadsにログインし、届いた招待を承認します。招待はThreadsの設定の中にあります（英語表示では `Account` → `Website permissions` → `Invites`）。
+4. 手順2と同じ設定画面で、そのアカウントのトークンを発行してコピーします。
+5. コピーしたトークンを、PC内の `~/.threads-mcp/token-input.txt` に貼り付けて保存します。ファイルの中身はトークン1つだけにします。
+6. リポジトリのフォルダーで `npm run auth:import` を実行します。
+
+Metaの画面の項目名は変わることがあります。見つからないときは、アプリのThreads用の設定画面で「テスター」と「トークン」を探してください。
+
+手順5のファイルは、Windowsでは次のコマンドで作れます。1行目が保存先のフォルダーを作り、2行目がメモ帳でファイルを開きます。
+
+```powershell
+npm run security:permissions
+notepad "$HOME\.threads-mcp\token-input.txt"
+```
+
+Mac / Linuxでは次のようにします。
+
+```bash
+mkdir -p ~/.threads-mcp && chmod 700 ~/.threads-mcp
+nano ~/.threads-mcp/token-input.txt
+```
+
+`npm run auth:import` は、新しいトークンでアカウント・投稿・反応データを読めることを確かめてから `.env` に保存します。
+失敗したときは、止まった段階と原因を表示し、`.env` は変更しません。
+
+もう1つの方法である `npm run auth:token` は、このPCの `http://127.0.0.1` でコールバックを受け取ります。
+MetaはこのURLをアプリに登録させない場合があり、そのときは使えません。上の手順を使ってください。
+
 ## 初期設定で使える機能
 
 標準起動では、Threadsの読み取り・分析とPC内の下書き保存・編集が使えます。
@@ -73,8 +106,11 @@ Windowsでは、ビルド後にPowerShellで次のコマンドを実行すると
 タスクスケジューラに `IRIS Threads MCP Scheduler` を無効の状態で登録します。
 
 ```powershell
-./scripts/install-scheduler.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\install-scheduler.ps1
 ```
+
+Windowsの既定の設定ではスクリプトの実行が止められるため、`-ExecutionPolicy Bypass` を付けています。
+この指定はこの1回の実行にだけ効き、PCの設定は変わりません。
 
 予約投稿を実際に使うときに、次のコマンドで有効にします。
 有効にすると1分ごとに予約を確認します。
@@ -83,11 +119,74 @@ Windowsでは、ビルド後にPowerShellで次のコマンドを実行すると
 Enable-ScheduledTask -TaskName 'IRIS Threads MCP Scheduler'
 ```
 
-登録と有効化を同時に行う場合は `./scripts/install-scheduler.ps1 -Enable` を使います。
+登録と有効化を同時に行う場合は、同じ形で `-Enable` を付けます。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install-scheduler.ps1 -Enable
+```
+
 WindowsにログインしてPCが起動している間に動作します。起動や復帰が予約時刻より
-遅れた場合は、次の実行で期限を過ぎた予約を公開します。
+遅れた場合は、次の実行で期限を過ぎた予約を公開します。ただし、予約時刻から24時間以上
+遅れた予約は公開しません（下の「遅れすぎた予約は公開しない」を参照）。
 一度だけ実行する場合は `node dist/src/index.js --run-due` を使います。
 タスクを止める場合は `Disable-ScheduledTask -TaskName 'IRIS Threads MCP Scheduler'` を実行します。
+
+### Mac / Linuxで予約を実行する
+
+Mac / Linuxでは、`--run-due` を1分ごとに実行する設定を自分で追加します。cronの例です。
+`crontab -e` で次の1行を追加し、2つのパスを自分の環境に合わせてください。nodeのパスは `which node` で確認できます。
+
+```
+* * * * * cd /absolute/path/to/threads-mcp && /usr/local/bin/node dist/src/index.js --run-due >/dev/null 2>&1
+```
+
+実行の結果は、下で説明する `scheduler-status.json` に記録されます。
+
+### 予約の実行が読む設定
+
+予約の実行（Windowsのタスク、cron、手動の `--run-due`）は、リポジトリ直下の `.env` を読みます。
+MCPクライアントの設定に書いたトークンや環境変数は、予約の実行には使われません。
+
+- トークンは `npm run auth:import` でリポジトリ直下の `.env` に保存します。
+- `THREADS_DATA_DIR` で保存先を変えている場合は、MCPクライアント側とリポジトリ直下の `.env` に同じ値を設定します。
+  値が違うと、予約の実行は別のフォルダーを見るため、予約した投稿が公開されません。
+
+### 予約が実行されていないときの警告
+
+予約の実行は画面に何も表示しないため、失敗に気づけるよう、実行のたびに結果を保存先の
+`scheduler-status.json`（既定では `~/.threads-mcp/scheduler-status.json`）に記録します。
+
+| 項目 | 内容 |
+|---|---|
+| `lastRunAt` | 最後に実行した日時 |
+| `ok` | 最後の実行が成功したか |
+| `lastSuccessAt` | 最後に成功した日時 |
+| `failingSince` | 失敗が続いている場合、最初に失敗した日時 |
+| `consecutiveFailures` | 続けて失敗した回数 |
+| `error` | 失敗の原因。Threads側の応答文やトークンは含めません |
+
+`list_drafts` と `schedule_draft` の結果には、この記録をもとにした `scheduler` が付きます。
+次のどちらかに当てはまると `scheduler.warning` に説明が入り、AIがその内容を伝えます。
+
+- 最後の実行が失敗している：いつから、何回続けて失敗しているか、原因、解消するまで公開されないこと
+- 予約があるのに、10分以上実行した記録がない：タスクの有効化や `--run-due` の定期実行の方法
+
+予約も実行の記録もないときは、`scheduler` は付きません。
+
+### トークンの期限は約60日
+
+Threadsの長期トークンは約60日で失効します。失効すると予約は `scheduled` のまま公開されず、
+`scheduler.warning` に認証の失敗が表示されます。「トークンの取得と更新」の手順で新しいトークンを発行し、
+`npm run auth:import` で入れ替えてください。入れ替えると、次の実行で、遅れが24時間以内の予約が公開されます。
+
+### 遅れすぎた予約は公開しない
+
+トークンの失効やPCの停止で実行が止まっている間に予約がたまると、復旧した瞬間にまとめて公開されてしまいます。
+これを防ぐため、予約時刻から24時間以上遅れた予約は公開せず、`failed` にして理由を残します。
+公開する場合は、`update_draft` で下書きに戻してから、`schedule_draft` で日時を指定し直します。
+
+上限は、リポジトリ直下の `.env` の `THREADS_SCHEDULE_MAX_DELAY_MINUTES` で変えられます。単位は分で、既定は `1440`（24時間）です。
+`0` にすると上限がなくなり、どれだけ遅れた予約も公開します。空のままなら既定の値になります。
 
 公開前の準備に失敗した予約は `failed` になります。内容や認証を確認して
 `update_draft` で下書きに戻せます。公開結果が不明な場合や処理が中断された場合は
@@ -122,13 +221,17 @@ npm install
 npm run build
 ```
 
-3. Create your local environment file and set at least `THREADS_ACCESS_TOKEN`.
+3. Create your local environment file by copying `.env.example` to `.env`. Leave `THREADS_ACCESS_TOKEN` empty; the next step fills it in.
 
-4. If you still need a token, run the local OAuth helper:
+4. Get a token from Meta and import it. In the Meta app dashboard, open `Use Cases` -> `Threads` -> `Customize` -> `Settings`, add your Threads account as a Threads tester, accept the invitation in Threads, and generate a token for that account on the same settings page. Save the token as the only content of `~/.threads-mcp/token-input.txt`, then run:
 
 ```bash
-npm run auth:token
+npm run auth:import
 ```
+
+   The command checks that the token can read your account, posts, and insights, then writes it to `.env`. If it fails, it names the step that stopped and the cause, and leaves `.env` unchanged. Use the same steps to replace a token later.
+
+   `npm run auth:token` is an alternative, but Meta may refuse to register the local callback URL it needs. See "Token helper script" below.
 
 5. Start the server:
 
@@ -234,6 +337,7 @@ Optional:
 - `THREADS_TIMEOUT_MS`
 - `THREADS_PUBLISH_STATUS_TIMEOUT_MS`
 - `THREADS_PUBLISH_STATUS_POLL_INTERVAL_MS`
+- `THREADS_SCHEDULE_MAX_DELAY_MINUTES` (scheduled runs only; default `1440`, `0` for no limit)
 
 Copy `.env.example` and set at least the access token. `THREADS_APP_ID` and `THREADS_APP_SECRET` are also needed for the auth helper tools and for `get_oembed` when you do not pass an explicit app access token.
 
@@ -253,6 +357,10 @@ Important:
 `THREADS_APP_SECRET` comes from the same Threads use-case settings page. Keep it private.
 
 ## Token helper script
+
+Use `npm run auth:import` (Quick start, step 4) unless you have a reason to run the OAuth flow yourself.
+
+The helper below can only receive the callback on `http://127.0.0.1` or `http://localhost`. Meta may refuse to register that callback URL for your app and ask for an HTTPS URL instead. If you cannot register it, this helper cannot finish; use `npm run auth:import`. The helper prints the same note when it starts and in `--help`.
 
 The repository includes a local OAuth helper that follows the Meta Threads access-token flow:
 
@@ -306,7 +414,19 @@ Optional flags:
 
 The server models official container options in camelCase and serializes them internally to the snake_case parameters expected by the Threads API.
 
-Supported inputs include:
+`create_thread_container` and `create_and_publish_thread` take the post under `content`, the same shape as `save_draft`. Choose the post type with `content.kind` (`text`, `image`, `video`, `carousel`, or `reply`):
+
+```json
+{"content": {"kind": "text", "text": "..."}}
+```
+
+```json
+{"content": {"kind": "image", "imageUrl": "https://example.com/photo.jpg", "text": "..."}}
+```
+
+Earlier builds took these fields at the top level (`{"kind": "text", "text": "..."}`). That shape is now rejected, because MCP clients were never told that `kind` existed.
+
+Supported inputs inside `content` include:
 
 - Common fields: `text`, `replyControl`, `replyToId`, `quotePostId`, `topicTag`, `locationId`, `textEntities`, `allowlistedCountryCodes`
 - Text-only fields: `linkAttachment`, `pollAttachment`, `textAttachment`, `gifAttachment`, `enableReplyApprovals`, `autoPublishText`, `isGhostPost`

@@ -1,11 +1,13 @@
 #!/usr/bin/env node
 
+import fs from "node:fs";
 import process from "node:process";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 
 import { loadEnvFile, resolveEnvFilePath, upsertEnvFile } from "../src/threads/env.js";
 import { ThreadsClient } from "../src/threads/client.js";
+import { SetupError, failureLines, hasErrorCode, runStage } from "../src/threads/failures.js";
 import { waitForAuthorizationCode } from "../src/auth/callback.js";
 
 type CliOptions = {
@@ -22,6 +24,32 @@ const DEFAULT_SCOPES = [
   "threads_read_replies",
   "threads_manage_insights",
 ].join(",");
+
+// Shown when the helper starts and in --help. Keep it in step with README and .env.example.
+const CALLBACK_NOTICE = `注意: このスクリプトは、このPCの http://127.0.0.1 または http://localhost でコールバックを受け取ります。
+Metaは、このURLをアプリに登録させない場合があります。登録できないときはこのスクリプトを使わず、
+Metaの画面で発行したトークンを npm run auth:import で取り込んでください（READMEの「トークンの取得と更新」）。
+
+Note: this helper receives the callback on http://127.0.0.1 or http://localhost on this PC.
+Meta may refuse to register that URL for your app. If it does, do not use this helper:
+generate a token in the Meta dashboard and import it with "npm run auth:import" (see the README).
+`;
+const SETTINGS_PAGE = "Metaのアプリの Use Cases → Threads → Customize → Settings";
+let envSaved = false;
+
+function optionValue(argv: string[], index: number, example: string): string {
+  const value = argv[index + 1];
+  if (value === undefined || value.startsWith("--")) {
+    throw new SetupError(`${argv[index]} には値が必要です。例: ${argv[index]} ${example}`);
+  }
+  return value;
+}
+
+// Only an option name is echoed. Anything else on the command line could be a secret.
+function printableArgument(arg: string): string {
+  const name = arg.split("=", 1)[0];
+  return /^--?[A-Za-z][A-Za-z0-9-]*$/.test(name) ? name : "（オプション名ではない文字列）";
+}
 
 function parseArgs(argv: string[]): CliOptions {
   const options: CliOptions = {
@@ -43,24 +71,27 @@ function parseArgs(argv: string[]): CliOptions {
     }
 
     if (arg === "--env-file") {
-      options.envFile = argv[index + 1] ?? options.envFile;
+      options.envFile = optionValue(argv, index, ".env.local");
       index += 1;
       continue;
     }
 
     if (arg === "--redirect-uri") {
-      options.redirectUri = argv[index + 1];
+      options.redirectUri = optionValue(argv, index, DEFAULT_REDIRECT_URI);
       index += 1;
       continue;
     }
 
     if (arg === "--scopes") {
-      options.scopes = argv[index + 1];
+      options.scopes = optionValue(argv, index, "threads_basic,threads_content_publish");
       index += 1;
       continue;
     }
 
-    throw new Error(`Unknown argument: ${arg}`);
+    throw new SetupError(
+      `不明な引数です: ${printableArgument(arg)}\n` +
+      `値は空白で区切って指定します（例: --redirect-uri ${DEFAULT_REDIRECT_URI}）。使える引数は npm run auth:token -- --help で確認できます。`
+    );
   }
 
   return options;
@@ -81,15 +112,28 @@ Required environment variables:
 Optional environment variables:
   THREADS_REDIRECT_URI
   THREADS_SCOPES
-`);
+
+${CALLBACK_NOTICE}`);
 }
 
-function requireEnv(name: string, value: string | undefined): string {
+function requireEnv(name: string, value: string | undefined, envFilePath: string): string {
   if (!value) {
-    throw new Error(`${name} is required. Set it in your shell or .env before running this script.`);
+    const where = fs.existsSync(envFilePath)
+      ? `${envFilePath} に ${name}=... の形で保存してください。`
+      : `設定ファイルがありません: ${envFilePath}\nこのファイルを作り、${name}=... の形で保存してください。`;
+    throw new SetupError(`${name} が設定されていません。値は ${SETTINGS_PAGE} にあります。\n${where}`);
   }
 
   return value;
+}
+
+function parseRedirectUri(value: string): URL {
+  try {
+    return new URL(value);
+  } catch {
+    // The value is not echoed, in line with how other settings are reported.
+    throw new SetupError(`リダイレクトURI（THREADS_REDIRECT_URI または --redirect-uri）がURLとして正しくありません。例: ${DEFAULT_REDIRECT_URI}`);
+  }
 }
 
 function maybeOpenBrowser(url: string, noOpen: boolean): void {
@@ -118,15 +162,18 @@ function maybeOpenBrowser(url: string, noOpen: boolean): void {
 }
 
 async function main(): Promise<void> {
-  const options = parseArgs(process.argv.slice(2));
-  loadEnvFile(options.envFile);
-
+  const options = await runStage("引数の確認", () => parseArgs(process.argv.slice(2)));
+  process.stdout.write(`${CALLBACK_NOTICE}\n`);
   const envFilePath = resolveEnvFilePath(options.envFile);
-  const clientId = requireEnv("THREADS_APP_ID", process.env.THREADS_APP_ID);
-  const clientSecret = requireEnv("THREADS_APP_SECRET", process.env.THREADS_APP_SECRET);
-  const redirectUri = options.redirectUri ?? process.env.THREADS_REDIRECT_URI ?? DEFAULT_REDIRECT_URI;
-  const scopes = options.scopes ?? process.env.THREADS_SCOPES ?? DEFAULT_SCOPES;
-  const redirectUrl = new URL(redirectUri);
+
+  const { clientId, clientSecret, redirectUri, scopes, redirectUrl } = await runStage("設定の読み込み（.env と環境変数）", () => {
+    loadEnvFile(options.envFile);
+    const clientId = requireEnv("THREADS_APP_ID", process.env.THREADS_APP_ID, envFilePath);
+    const clientSecret = requireEnv("THREADS_APP_SECRET", process.env.THREADS_APP_SECRET, envFilePath);
+    const redirectUri = options.redirectUri ?? process.env.THREADS_REDIRECT_URI ?? DEFAULT_REDIRECT_URI;
+    const scopes = options.scopes ?? process.env.THREADS_SCOPES ?? DEFAULT_SCOPES;
+    return { clientId, clientSecret, redirectUri, scopes, redirectUrl: parseRedirectUri(redirectUri) };
+  });
   const state = randomUUID();
 
   const authUrl = new URL("https://threads.net/oauth/authorize");
@@ -136,13 +183,20 @@ async function main(): Promise<void> {
   authUrl.searchParams.set("response_type", "code");
   authUrl.searchParams.set("state", state);
 
-  process.stdout.write(`Waiting for Threads authorization callback on ${redirectUri}\n`);
-  process.stdout.write(`If the browser does not open, use this URL:\n${authUrl.toString()}\n\n`);
-
-  const codePromise = waitForAuthorizationCode(redirectUrl, state);
-  maybeOpenBrowser(authUrl.toString(), options.noOpen);
-
-  const code = await codePromise;
+  // The browser opens only after the local port is ready, so a busy port is reported first.
+  const code = await runStage(
+    "このPCでThreadsからのコールバックを待つ",
+    () => waitForAuthorizationCode(redirectUrl, state, {
+      onListening: () => {
+        process.stdout.write(`Waiting for Threads authorization callback on ${redirectUri}\n`);
+        process.stdout.write(`If the browser does not open, use this URL:\n${authUrl.toString()}\n\n`);
+        maybeOpenBrowser(authUrl.toString(), options.noOpen);
+      }
+    }),
+    (error) => hasErrorCode(error, "EADDRINUSE")
+      ? "そのポートを使っているプログラムを終了するか、--redirect-uri で別のポートのURLを指定し、Metaにも同じURLを登録してください。"
+      : undefined
+  );
 
   const client = new ThreadsClient({
     accessToken: "",
@@ -158,21 +212,32 @@ async function main(): Promise<void> {
   });
 
   process.stdout.write("Exchanging authorization code for a short-lived token...\n");
-  const shortLived = await client.exchangeCodeForToken({
-    clientId,
-    clientSecret,
-    code,
-    redirectUri
-  });
+  const shortLived = await runStage(
+    "認可コードを短期トークンに交換",
+    () => client.exchangeCodeForToken({
+      clientId,
+      clientSecret,
+      code,
+      redirectUri
+    }),
+    `THREADS_APP_ID・THREADS_APP_SECRET・リダイレクトURIの3つが、${SETTINGS_PAGE} の内容と一致しているか確認してください。リダイレクトURIは1文字でも違うと拒否されます。`
+  );
 
   process.stdout.write("Exchanging short-lived token for a long-lived token...\n");
-  const longLived = await client.getLongLivedAccessToken(shortLived.access_token, clientSecret);
+  const longLived = await runStage(
+    "短期トークンを長期トークンに交換",
+    () => client.getLongLivedAccessToken(shortLived.access_token, clientSecret),
+    `THREADS_APP_SECRET が ${SETTINGS_PAGE} の内容と一致しているか確認してください。`
+  );
 
-  upsertEnvFile(envFilePath, {
-    THREADS_ACCESS_TOKEN: longLived.access_token,
-    THREADS_APP_ID: clientId,
-    THREADS_APP_SECRET: clientSecret,
-    THREADS_REDIRECT_URI: redirectUri
+  await runStage(`.env への保存（${envFilePath}）`, () => {
+    upsertEnvFile(envFilePath, {
+      THREADS_ACCESS_TOKEN: longLived.access_token,
+      THREADS_APP_ID: clientId,
+      THREADS_APP_SECRET: clientSecret,
+      THREADS_REDIRECT_URI: redirectUri
+    });
+    envSaved = true;
   });
 
   process.stdout.write(`Saved THREADS_ACCESS_TOKEN to ${envFilePath}\n`);
@@ -182,7 +247,14 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch(() => {
-  process.stderr.write("Threads authorization failed. Check the local settings and try again.\n");
+main().catch((error: unknown) => {
+  // Never echo provider errors, token strings, or callback contents.
+  // failureLines prints only this project's own wording, numbers, and local paths.
+  const lines = [
+    "Threadsのトークンを取得できませんでした。",
+    ...failureLines(error),
+    envSaved ? "設定ファイルは更新済みです。" : "設定ファイルは変更していません。"
+  ];
+  process.stderr.write(lines.join("\n") + "\n");
   process.exitCode = 1;
 });

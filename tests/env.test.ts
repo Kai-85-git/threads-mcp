@@ -15,7 +15,9 @@ afterEach(() => {
   }
 });
 
-describe("env helpers", () => {
+// Writing an env file starts powershell.exe on Windows to restrict access. That alone can take
+// longer than the default 5 seconds on a slow or busy PC.
+describe("env helpers", { timeout: 30_000 }, () => {
   it("parses dotenv-style files", () => {
     const parsed = parseEnvFile(`
 # comment
