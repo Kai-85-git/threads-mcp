@@ -25,6 +25,15 @@ const DEFAULT_SCOPES = [
   "threads_manage_insights",
 ].join(",");
 
+// Shown when the helper starts and in --help. Keep it in step with README and .env.example.
+const CALLBACK_NOTICE = `注意: このスクリプトは、このPCの http://127.0.0.1 または http://localhost でコールバックを受け取ります。
+Metaは、このURLをアプリに登録させない場合があります。登録できないときはこのスクリプトを使わず、
+Metaの画面で発行したトークンを npm run auth:import で取り込んでください（READMEの「トークンの取得と更新」）。
+
+Note: this helper receives the callback on http://127.0.0.1 or http://localhost on this PC.
+Meta may refuse to register that URL for your app. If it does, do not use this helper:
+generate a token in the Meta dashboard and import it with "npm run auth:import" (see the README).
+`;
 const SETTINGS_PAGE = "Metaのアプリの Use Cases → Threads → Customize → Settings";
 let envSaved = false;
 
@@ -103,7 +112,8 @@ Required environment variables:
 Optional environment variables:
   THREADS_REDIRECT_URI
   THREADS_SCOPES
-`);
+
+${CALLBACK_NOTICE}`);
 }
 
 function requireEnv(name: string, value: string | undefined, envFilePath: string): string {
@@ -153,6 +163,7 @@ function maybeOpenBrowser(url: string, noOpen: boolean): void {
 
 async function main(): Promise<void> {
   const options = await runStage("引数の確認", () => parseArgs(process.argv.slice(2)));
+  process.stdout.write(`${CALLBACK_NOTICE}\n`);
   const envFilePath = resolveEnvFilePath(options.envFile);
 
   const { clientId, clientSecret, redirectUri, scopes, redirectUrl } = await runStage("設定の読み込み（.env と環境変数）", () => {

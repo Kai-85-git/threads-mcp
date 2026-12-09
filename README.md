@@ -25,6 +25,39 @@ npm run auth:import
 古いトークンの失効はMeta側で行ってください。認証用の補助画面は、stateを確認したうえで固定の文字列だけを表示します。
 認証やアクセス権の変更は、Metaの画面でご本人が行います。
 
+## トークンの取得と更新
+
+トークンはMetaの画面で発行し、`npm run auth:import` で取り込みます。初めて設定するときも、あとで入れ替えるときも同じ手順です。
+
+1. [Meta for Developers](https://developers.facebook.com/apps/) で、Threads用のアプリを開きます。
+2. `Use Cases` → `Threads` → `Customize` → `Settings` を開き、投稿に使うThreadsアカウントをThreadsテスターとして追加します。
+3. そのアカウントでThreadsにログインし、届いた招待を承認します。招待はThreadsの設定の中にあります（英語表示では `Account` → `Website permissions` → `Invites`）。
+4. 手順2と同じ設定画面で、そのアカウントのトークンを発行してコピーします。
+5. コピーしたトークンを、PC内の `~/.threads-mcp/token-input.txt` に貼り付けて保存します。ファイルの中身はトークン1つだけにします。
+6. リポジトリのフォルダーで `npm run auth:import` を実行します。
+
+Metaの画面の項目名は変わることがあります。見つからないときは、アプリのThreads用の設定画面で「テスター」と「トークン」を探してください。
+
+手順5のファイルは、Windowsでは次のコマンドで作れます。1行目が保存先のフォルダーを作り、2行目がメモ帳でファイルを開きます。
+
+```powershell
+npm run security:permissions
+notepad "$HOME\.threads-mcp\token-input.txt"
+```
+
+Mac / Linuxでは次のようにします。
+
+```bash
+mkdir -p ~/.threads-mcp && chmod 700 ~/.threads-mcp
+nano ~/.threads-mcp/token-input.txt
+```
+
+`npm run auth:import` は、新しいトークンでアカウント・投稿・反応データを読めることを確かめてから `.env` に保存します。
+失敗したときは、止まった段階と原因を表示し、`.env` は変更しません。
+
+もう1つの方法である `npm run auth:token` は、このPCの `http://127.0.0.1` でコールバックを受け取ります。
+MetaはこのURLをアプリに登録させない場合があり、そのときは使えません。上の手順を使ってください。
+
 ## 初期設定で使える機能
 
 標準起動では、Threadsの読み取り・分析とPC内の下書き保存・編集が使えます。
@@ -130,13 +163,17 @@ npm install
 npm run build
 ```
 
-3. Create your local environment file and set at least `THREADS_ACCESS_TOKEN`.
+3. Create your local environment file by copying `.env.example` to `.env`. Leave `THREADS_ACCESS_TOKEN` empty; the next step fills it in.
 
-4. If you still need a token, run the local OAuth helper:
+4. Get a token from Meta and import it. In the Meta app dashboard, open `Use Cases` -> `Threads` -> `Customize` -> `Settings`, add your Threads account as a Threads tester, accept the invitation in Threads, and generate a token for that account on the same settings page. Save the token as the only content of `~/.threads-mcp/token-input.txt`, then run:
 
 ```bash
-npm run auth:token
+npm run auth:import
 ```
+
+   The command checks that the token can read your account, posts, and insights, then writes it to `.env`. If it fails, it names the step that stopped and the cause, and leaves `.env` unchanged. Use the same steps to replace a token later.
+
+   `npm run auth:token` is an alternative, but Meta may refuse to register the local callback URL it needs. See "Token helper script" below.
 
 5. Start the server:
 
@@ -261,6 +298,10 @@ Important:
 `THREADS_APP_SECRET` comes from the same Threads use-case settings page. Keep it private.
 
 ## Token helper script
+
+Use `npm run auth:import` (Quick start, step 4) unless you have a reason to run the OAuth flow yourself.
+
+The helper below can only receive the callback on `http://127.0.0.1` or `http://localhost`. Meta may refuse to register that callback URL for your app and ask for an HTTPS URL instead. If you cannot register it, this helper cannot finish; use `npm run auth:import`. The helper prints the same note when it starts and in `--help`.
 
 The repository includes a local OAuth helper that follows the Meta Threads access-token flow:
 
