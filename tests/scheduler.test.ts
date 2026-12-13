@@ -293,6 +293,25 @@ describe("what the user is told", () => {
     expect(summary?.warning).toContain("解消するまで、予約した投稿は公開されません");
     expect(summary).toMatchObject({ ok: false, consecutiveFailures: 180, scheduledCount: 1 });
   });
+
+  it("shows a failing record without a warning while nothing is reserved", () => {
+    const failing = {
+      lastRunAt: new Date(now - 30 * 24 * HOUR).toISOString(),
+      ok: false,
+      failingSince: "2026-11-01T09:00:00.000Z",
+      consecutiveFailures: 3,
+      error: "Threads APIに認証を拒否されました（HTTP 401、code 190）。"
+    };
+
+    const idle = summarizeScheduler(failing, 0, { now, platform: "win32" });
+    expect(idle).not.toHaveProperty("warning");
+    expect(idle).toMatchObject({ ok: false, consecutiveFailures: 3, scheduledCount: 0, error: failing.error });
+
+    // The warning comes back as soon as something is reserved.
+    const waiting = summarizeScheduler(failing, 1, { now, platform: "win32" });
+    expect(waiting?.warning).toContain("3 回続けて失敗しています");
+    expect(waiting?.warning).toContain("10分以上、予約投稿が実行されていません");
+  });
 });
 
 describe("scheduler information in tool results", () => {
@@ -333,6 +352,19 @@ describe("scheduler information in tool results", () => {
     const healthy = await tools.get("list_drafts")({});
     expect(healthy.structuredContent.scheduler).toMatchObject({ ok: true, scheduledCount: 1 });
     expect(healthy.structuredContent.scheduler).not.toHaveProperty("warning");
+  });
+
+  it("does not warn in list_drafts about a failing run when no draft is scheduled", async () => {
+    const store = await makeStore();
+    const tools = registerWith(store);
+    await store.save("tool-idle", { kind: "text", text: "下書きのまま" });
+    await recordSchedulerRun(store.directory, { ok: false, error: "THREADS_ACCESS_TOKEN が設定されていません。" });
+
+    const result = await tools.get("list_drafts")({});
+
+    expect(result.structuredContent.drafts).toHaveLength(1);
+    expect(result.structuredContent.scheduler).toMatchObject({ ok: false, consecutiveFailures: 1, scheduledCount: 0 });
+    expect(result.structuredContent.scheduler).not.toHaveProperty("warning");
   });
 
   it("still returns the drafts when the scheduler record cannot be read", async () => {

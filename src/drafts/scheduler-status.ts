@@ -103,6 +103,7 @@ function howToRun(platform: NodeJS.Platform): string {
 /**
  * What list_drafts and schedule_draft show about the scheduler.
  * Returns undefined when there is nothing to say: no reservation and no recorded run.
+ * A warning is added only while a reservation is waiting.
  */
 export function summarizeScheduler(
   status: SchedulerStatus | null,
@@ -114,7 +115,8 @@ export function summarizeScheduler(
   const platform = options.platform ?? process.platform;
   const warnings: string[] = [];
 
-  if (status && !status.ok) {
+  // With nothing reserved, a failing run holds nothing back. The record is still shown, without a warning.
+  if (status && !status.ok && scheduledCount > 0) {
     warnings.push(
       `予約投稿の実行が ${status.failingSince ?? status.lastRunAt} から ${status.consecutiveFailures} 回続けて失敗しています。` +
       `原因: ${status.error ?? "記録されていません。"} ` +

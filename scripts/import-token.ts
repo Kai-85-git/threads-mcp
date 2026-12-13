@@ -52,9 +52,13 @@ async function main(): Promise<void> {
   });
   const posts = await runStage("自分の投稿の読み取り（必要な権限: threads_basic）", () =>
     client.getThreads({ limit: 1, fields: ["id"] }));
+  // Insights can only be read for an existing post. With no post yet, the check is skipped
+  // and reported as null (not checked) rather than true.
+  let insightsReadable: true | null = null;
   if (posts.data[0]) {
     await runStage("反応データの読み取り（必要な権限: threads_manage_insights）", () =>
       client.getThreadInsights(String(posts.data[0].id), ["views", "likes", "replies", "reposts", "quotes"]));
+    insightsReadable = true;
   }
 
   let oldTokenStillValid: boolean | null = null;
@@ -73,7 +77,10 @@ async function main(): Promise<void> {
   let inputCleared = true;
   try { fs.writeFileSync(input, "", { mode: 0o600 }); }
   catch { inputCleared = false; }
-  process.stdout.write(JSON.stringify({ saved: true, username: account.username, postsReadable: true, insightsReadable: true, oldTokenStillValid, inputCleared }) + "\n");
+  process.stdout.write(JSON.stringify({ saved: true, username: account.username, postsReadable: true, insightsReadable, oldTokenStillValid, inputCleared }) + "\n");
+  if (insightsReadable === null) {
+    process.stdout.write("投稿がまだ1件もないため、反応データの読み取り（threads_manage_insights）は確認していません（insightsReadable: null）。\n");
+  }
 }
 
 main().catch((error: unknown) => {

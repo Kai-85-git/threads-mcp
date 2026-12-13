@@ -70,7 +70,10 @@ function parseArgs(argv: string[]): CliOptions {
       continue;
     }
 
-    if (arg === "--env-file") {
+    // --env-path is the documented name. Node.js reads --env-file itself, even after the script
+    // name, and exits before this script starts when the file is missing. It still works here
+    // when the file exists, so it stays accepted.
+    if (arg === "--env-path" || arg === "--env-file") {
       options.envFile = optionValue(argv, index, ".env.local");
       index += 1;
       continue;
@@ -103,7 +106,13 @@ function printHelp(): void {
 Usage:
   npm run auth:token
   npm run auth:token -- --redirect-uri http://127.0.0.1:8788/callback
-  npm run auth:token -- --env-file .env.local --no-open
+  npm run auth:token -- --env-path .env.local --no-open
+
+Options:
+  --redirect-uri <url>  Callback URL registered for your app (default: ${DEFAULT_REDIRECT_URI})
+  --env-path <file>     Settings file to read and to save the token into (default: .env)
+  --scopes <list>       Comma-separated scopes to request
+  --no-open             Do not open the browser automatically
 
 Required environment variables:
   THREADS_APP_ID
@@ -170,8 +179,9 @@ async function main(): Promise<void> {
     loadEnvFile(options.envFile);
     const clientId = requireEnv("THREADS_APP_ID", process.env.THREADS_APP_ID, envFilePath);
     const clientSecret = requireEnv("THREADS_APP_SECRET", process.env.THREADS_APP_SECRET, envFilePath);
-    const redirectUri = options.redirectUri ?? process.env.THREADS_REDIRECT_URI ?? DEFAULT_REDIRECT_URI;
-    const scopes = options.scopes ?? process.env.THREADS_SCOPES ?? DEFAULT_SCOPES;
+    // `||`, not `??`: a line left as `NAME=` in .env means "use the default".
+    const redirectUri = options.redirectUri ?? (process.env.THREADS_REDIRECT_URI?.trim() || DEFAULT_REDIRECT_URI);
+    const scopes = options.scopes ?? (process.env.THREADS_SCOPES?.trim() || DEFAULT_SCOPES);
     return { clientId, clientSecret, redirectUri, scopes, redirectUrl: parseRedirectUri(redirectUri) };
   });
   const state = randomUUID();

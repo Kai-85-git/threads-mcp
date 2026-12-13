@@ -22,6 +22,7 @@ npm run auth:import
 ```
 
 成功すると入力ファイルの内容を消去し、古いトークンがまだ有効かを値を表示せずに報告します。
+投稿がまだ1件もないアカウントでは反応データを確認できないため、結果の `insightsReadable` は `null`（未確認）になります。
 古いトークンの失効はMeta側で行ってください。認証用の補助画面は、stateを確認したうえで固定の文字列だけを表示します。
 認証やアクセス権の変更は、Metaの画面でご本人が行います。
 
@@ -166,11 +167,12 @@ MCPクライアントの設定に書いたトークンや環境変数は、予�
 | `error` | 失敗の原因。Threads側の応答文やトークンは含めません |
 
 `list_drafts` と `schedule_draft` の結果には、この記録をもとにした `scheduler` が付きます。
-次のどちらかに当てはまると `scheduler.warning` に説明が入り、AIがその内容を伝えます。
+予約があり、次のどちらかに当てはまると `scheduler.warning` に説明が入り、AIがその内容を伝えます。
 
 - 最後の実行が失敗している：いつから、何回続けて失敗しているか、原因、解消するまで公開されないこと
-- 予約があるのに、10分以上実行した記録がない：タスクの有効化や `--run-due` の定期実行の方法
+- 10分以上実行した記録がない：タスクの有効化や `--run-due` の定期実行の方法
 
+予約がないときは、最後の実行が失敗していても警告は出ません。記録の内容（`ok` や `error`）は `scheduler` に付きます。
 予約も実行の記録もないときは、`scheduler` は付きません。
 
 ### トークンの期限は約60日
@@ -317,7 +319,7 @@ You need all of the following before the server can make live API calls:
 - A Meta app configured for the Threads use case
 - A Threads user access token for the account you want to operate on
 - Advanced access and app review where your integration requires it
-- Node.js 20+ on the machine where the server will run
+- Node.js 22.12 or later on the machine where the server will run
 
 ## Environment variables
 
@@ -338,6 +340,8 @@ Optional:
 - `THREADS_PUBLISH_STATUS_TIMEOUT_MS`
 - `THREADS_PUBLISH_STATUS_POLL_INTERVAL_MS`
 - `THREADS_SCHEDULE_MAX_DELAY_MINUTES` (scheduled runs only; default `1440`, `0` for no limit)
+
+An optional setting left empty (a line such as `THREADS_TIMEOUT_MS=`) uses its default.
 
 Copy `.env.example` and set at least the access token. `THREADS_APP_ID` and `THREADS_APP_SECRET` are also needed for the auth helper tools and for `get_oembed` when you do not pass an explicit app access token.
 
@@ -384,8 +388,12 @@ npm run auth:token
 Optional flags:
 
 - `--redirect-uri http://127.0.0.1:8788/callback`
-- `--env-file .env.local`
+- `--env-path .env.local`
 - `--no-open`
+
+Use `--env-path` to choose the settings file. `--env-file` is an option of Node.js itself: Node.js reads it even
+when it comes after the script name, and when the file does not exist it stops before the helper starts
+(exit code 9, with a message in English). With `--env-path`, the helper reports a missing file itself.
 
 ## Required scopes by tool family
 
@@ -516,7 +524,7 @@ Suggested manual checks:
 ## Known limitations
 
 - Transport is stdio only in v1
-- There is no embedded OAuth callback server; token exchange helpers are exposed as MCP tools instead
+- The MCP server itself does not run an OAuth callback server. `npm run auth:token` starts a temporary local one for a single run, and it can only receive the callback on `http://127.0.0.1` or `http://localhost`; when Meta will not register that URL, use `npm run auth:import`. The token exchange tools (`exchange_code_for_token`, `refresh_access_token`) are registered only with `--enable-auth-tools`
 - `validate_setup` cannot safely verify `threads_manage_replies` without performing a state-changing moderation call
 - `validate_setup` also does not perform a state-changing delete probe
 - `create_and_publish_thread` intentionally rejects `autoPublishText=true` because that flag conflicts with the tool's explicit two-step contract
